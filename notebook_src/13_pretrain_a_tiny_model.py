@@ -70,7 +70,7 @@ if DEVICE == "cpu":
 # of English prose with a consistent vocabulary — small enough to train on in
 # minutes, structured enough that progress is obvious when you sample from it.
 #
-# Real pre-training uses 10–15 *trillion* tokens. We use about 300,000
+# Real pre-training uses 10–15 *trillion* tokens. We use about 700,000
 # characters. The procedure is identical; only the scale differs, and that
 # difference is the entire story of why large models know things and this one
 # will not.
@@ -257,6 +257,11 @@ class TinyLM(nn.Module):
         # Tie the input and output embeddings: the same matrix maps ids to
         # vectors and vectors back to scores. Saves parameters, usually helps.
         self.head.weight = self.token_embedding.weight
+        # Start small. PyTorch initialises embeddings with std 1.0, and because
+        # that matrix is also the output layer, the untrained model would be
+        # confidently wrong (loss near 80) instead of uncertain (loss near ln V).
+        nn.init.normal_(self.token_embedding.weight, std=0.02)
+        nn.init.normal_(self.position_embedding.weight, std=0.02)
 
     def forward(self, idx, targets=None):
         B, T = idx.shape
@@ -360,8 +365,10 @@ EVAL_EVERY = 250
 optimizer = torch.optim.AdamW(model.parameters(), lr=3e-4, weight_decay=0.1)
 # Cosine decay with a short warmup: the standard schedule, and it matters more
 # than people expect. A constant high LR plateaus early.
+# The loop below runs MAX_STEPS + 1 times (so the last step is also evaluated),
+# and OneCycleLR raises an error if it is stepped more often than total_steps.
 scheduler = torch.optim.lr_scheduler.OneCycleLR(
-    optimizer, max_lr=3e-3, total_steps=MAX_STEPS, pct_start=0.1
+    optimizer, max_lr=3e-3, total_steps=MAX_STEPS + 1, pct_start=0.1
 )
 
 history = []
@@ -432,7 +439,7 @@ try:
     plt.xlabel("step")
     plt.ylabel("cross-entropy loss")
     plt.legend()
-    plt.title("Pre-training a 0.4M-parameter model")
+    plt.title(f"Pre-training a {n_params / 1e6:.1f}M-parameter model")
     plt.tight_layout()
     plt.show()
 except ImportError:
@@ -449,7 +456,7 @@ except ImportError:
 # | Both flat but low | Converged for this capacity | bigger model, or more data |
 # | Sudden spike | A bad batch, or the LR is too high | lower the LR, check gradient clipping |
 #
-# With 300k characters and 0.4M parameters you are close to the overfitting
+# With 700k characters and 0.8M parameters you are close to the overfitting
 # boundary. If your validation loss turned upward, you watched memorisation
 # begin — which is exactly what deduplication (handbook 3, phase 0) exists to
 # prevent at scale.
@@ -501,8 +508,8 @@ print(f"\nLlama 3 8B saw {llama3_8b['tokens'] / ours['tokens']:,.0f}x more text 
 # | This model | A model you would use |
 # |---|---|
 # | Completes text | Follows instructions (phase 2 installs that) |
-# | 0.4M parameters | 0.6B–400B |
-# | 300k characters of one website | 10–15 trillion tokens |
+# | 0.8M parameters | 0.6B–400B |
+# | 700k characters of one website | 10–15 trillion tokens |
 # | Character tokens | Subword (BPE) tokens |
 # | No chat template, no roles | ChatML, system prompts, tools |
 # | Knows the shape of English | Knows facts |
