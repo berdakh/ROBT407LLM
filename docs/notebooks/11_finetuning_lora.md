@@ -111,9 +111,11 @@ it learns two thin matrices:
 
 $$W' = W + \frac{\alpha}{r} B A, \quad B \in \mathbb{R}^{d \times r},\ A \in \mathbb{R}^{r \times k},\ r \ll d$$
 
-With $r = 16$ you train well under 1% of the parameters. The adapter file is
-a few megabytes, you can keep dozens for different tasks, and you can remove
-one instantly by not loading it.
+With $r = 16$ you train under 1% of an 8B model's parameters. This notebook's
+settings train about 10 million numbers, or 1.7% of the 0.6B model, and the
+adapter file is 20 to 40 MB depending on the precision it is saved in. You
+can keep dozens for different tasks, and you can remove one instantly by not
+loading it.
 
 ```python
 def lora_savings(d: int = 4096, k: int = 4096, rank: int = 16) -> None:

@@ -259,7 +259,7 @@ Sizes below assume int4 quantization, which is what you will actually run.
 | **Code assistant** | `Qwen2.5-Coder-7B` | `Qwen3-Coder` | Use a *code* model. A 7B coder beats a 14B generalist at code and runs on less. |
 | **Documents, screenshots, images** (lab notebook assistant) | `Qwen3-VL` | larger VL | Resolution and page count — the limits are visual, not linguistic. |
 | **Mathematical reasoning** | `Qwen2.5-Math` or a thinking-mode model | 14B+ with thinking on | Narrow models are strong in-domain and poor outside it. |
-| **Anything in Kazakh or Russian** | as above, **+ measure first** | — | Your context budget, roughly halved. [Measure the multiplier](../notebooks/22_kazakh_and_russian.html) before sizing anything. |
+| **Anything in Kazakh or Russian** | as above, **+ measure first** | — | Your context budget: about half for Russian, a third for Kazakh. [Measure the multiplier](../notebooks/22_kazakh_and_russian.html) before sizing anything. |
 
 {: .tip }
 > **The capstone sweet spot is Qwen3-8B at int4.** It does tool calling and RAG

@@ -33,18 +33,18 @@ your costs and your retrieval quality.
 | **Cyrillic is 2 bytes per character in UTF-8** | exact, and the floor under everything else |
 | **Tokenizers charge far more than that** | a toy BPE trained on English-dominant text splits Kazakh into single letters — roughly **3x** the tokens |
 | **A bigger vocabulary makes it worse** | extra merges go to whatever is frequent, and that is English |
-| **Expect ~1.5–2.5x with real Qwen3** | measure your own; notebook 01 and notebook 22 both do it |
+| **Expect ~1.8x for Russian and ~3x for Kazakh with real Qwen3** | measured on 488 parallel passages; measure your own too; notebook 01 and notebook 22 both do it |
 | **Root cause: text scarcity, not script** | there is simply far less varied Kazakh text on the public internet |
 
-## What a 2x multiplier costs you
+## What a 3x multiplier costs you
 
 Three consequences, in the order they will bite:
 
 | | Effect |
 |---|---|
-| **Context** | A 32k window holds ~131,000 characters of English and ~65,000 of Kazakh. Your users get half the document, silently. |
-| **Cost** | Twice the bill for the same content on any per-token pricing. |
-| **Latency** | Roughly twice the generation time. Tokens come out one at a time, so a Kazakh answer streams at half the speed. |
+| **Context** | A 32k window holds ~131,000 characters of English and ~44,000 of Kazakh. Your users get a third of the document, silently. |
+| **Cost** | Three times the bill for the same content on any per-token pricing. |
+| **Latency** | Roughly three times the generation time. Tokens come out one at a time, so a Kazakh answer streams at a third of the speed. |
 
 The latency one is the most visible to users and the least discussed.
 
@@ -71,8 +71,8 @@ a test suite, in about ten lines and with no dependencies.
 Two effects compound, and neither is obvious from the English tutorials:
 
 1. **Chunks hold less.** If you chunk by *tokens*, a Kazakh chunk carries
-   roughly half the content of an English one — so your retrieved context is
-   half as informative at the same `k`.
+   roughly a third of the content of an English one — so your retrieved context is
+   a third as informative at the same `k`.
 2. **Embeddings are weaker.** Embedding models are trained on the same skewed
    corpora, so semantic similarity in Kazakh is noisier and recall@k drops —
    on top of the chunks already holding less.
@@ -126,7 +126,7 @@ the [privacy and safety guide](privacy-and-safety.html) applies.
    minutes, and every budget decision downstream depends on it.
 2. **Chunk by characters, not tokens**, in anything serving Kazakh.
 3. **Add a script check** so code-switching cannot pass silently.
-4. **Halve your assumed context budget** for Kazakh until measured otherwise.
+4. **Assume a third of the context budget** for Kazakh until measured otherwise.
 5. **Try hybrid search before fine-tuning.** A day's work instead of a
    month's, and it addresses the failure you actually have.
 

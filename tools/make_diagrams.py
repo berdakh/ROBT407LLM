@@ -85,7 +85,7 @@ def tokenization():
 
     c.text(700, 148, "1 token", "lbl")
     c.text(700, 168, "~4 chars English", "small")
-    c.text(700, 186, "~2 chars Kazakh", "small")
+    c.text(700, 186, "~1.6 chars Kazakh", "small")
     return "tokenization.svg", c.render(
         "The word strawberry splits into three tokens: str, aw, berry. The model "
         "sees opaque chunks, not letters, which is why letter counting fails and "
@@ -563,19 +563,19 @@ def lora():
     c.text(382, 234, "r = 16 -> 131k params", "small")
     c.text(556, 176, "=", "title")
     c.box(600, 96, 250, 150, "adapted behaviour",
-          "a few MB on disk, not gigabytes", "good")
+          "tens of MB on disk, not gigabytes", "good")
 
     c.text(30, 276, "Good for style, format and domain language.   "
                     "Bad for facts - use RAG for those.", "small", anchor="start")
     return "lora.svg", c.render(
         "LoRA freezes the original weight matrix and adds the product of two thin "
-        "matrices, training under one percent of the parameters."
+        "matrices, training around one percent of the parameters."
     ), "How LoRA works"
 
 
 @diagram
 def decision_tree():
-    c = Canvas(880, 380)
+    c = Canvas(880, 430)
     c.title("Prompt, RAG, tools, or fine-tune?",
             "Work down the list. Stop at the first yes.")
 
@@ -593,7 +593,7 @@ def decision_tree():
         c.box(496, y, 354, 48, answer, role=role)
         y += 58
 
-    c.box(30, 378 - 46, 820, 40,
+    c.box(30, 382, 820, 40,
           "Most common industry mistake: fine-tuning to inject company knowledge. "
           "Use RAG.", role="bad")
     return "decision-tree.svg", c.render(

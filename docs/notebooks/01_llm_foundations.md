@@ -171,9 +171,9 @@ for name, text in samples.items():
     print(f"{name:<10}{n_chars:>7}{n_tokens:>8}{n_chars / n_tokens:>13.2f}")
 ```
 
-**Read the table.** English gets ~4 characters per token. Kazakh and Russian
-usually get 2 or fewer. A Kazakh document can consume twice the context
-window of the same document in English.
+**Read the table.** English gets 4 characters or more per token, Russian
+about 3 and Kazakh fewer than 2. A Kazakh document can consume three times
+the context window of the same document in English.
 
 > **Exercise 1.** Add Turkish, Arabic or your own language to `samples`.
 > Which is most expensive? Write down the chars/token you measured.
@@ -263,7 +263,8 @@ print(f"that string is {len(tokenizer.encode(prompt))} tokens")
 > **Exercise 2.** Set `add_generation_prompt=False` and print it again.
 > What disappeared? Why would the model keep silent (or ramble) without it?
 
-> **Exercise 3.** Set `enable_thinking=True`. What extra marker appears?
+> **Exercise 3.** Set `enable_thinking=True`. Which markers disappear from the prompt,
+> and why were they there?
 
 <img src="https://raw.githubusercontent.com/berdakh/ROBT407LLM/master/docs/assets/diagrams/open-weights.svg" alt="Open weights gives you parameters and inference code, but not the training data" width="100%">
 

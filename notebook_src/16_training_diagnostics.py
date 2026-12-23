@@ -85,7 +85,7 @@ rng = np.random.default_rng(613)
 #    the baseline is not slow learning, it is a bug.
 
 # %%
-VOCAB_BASELINES = {"char-level, ~100 chars": 100, "Qwen3 (V=151936)": 151_936}
+VOCAB_BASELINES = {"char-level (notebook 13)": 197, "Qwen3 (V=151936)": 151_936}
 for name, vocab in VOCAB_BASELINES.items():
     print(f"{name:<26} chance loss = ln({vocab}) = {math.log(vocab):.3f}")
 print(f"{'binary (this notebook)':<26} chance loss = ln(2)      = {math.log(2):.3f}")
@@ -95,8 +95,8 @@ CHANCE = math.log(2)
 # %% [markdown]
 # That second row is worth remembering: a fresh Qwen3 scores about **11.9**.
 # When you see a pre-training run start near 11.9 and fall, that is the model
-# learning the token frequencies. Notebook 13's run starts near 4.6 instead,
-# because its character-level vocabulary is about a hundred entries rather than
+# learning the token frequencies. Notebook 13's run starts near 5.3 instead,
+# because its character-level vocabulary is about two hundred entries rather than
 # 151,936 — same objective, different baseline. Compute your own: notebook 13
 # prints `ln(VOCAB_SIZE)` before training for exactly this reason.
 

@@ -16,21 +16,22 @@ confidence markers (✅ verified · 🔬 expected · ✍️ yours).
 
 | Language | Chars/token |
 |---|---|
-| English | ~4.0 |
+| English | ~4.8 |
+| Turkish | ~3.1 |
+| Russian | ~3.0 |
 | Code | ~3.0 |
-| Turkish | ~2.5 |
-| Russian | ~2.0 |
-| Kazakh (Cyrillic) | ~1.8 |
-| Arabic | ~1.8 |
+| Arabic | ~2.6 |
+| Kazakh (Cyrillic) | ~1.6 |
 | Chinese | ~1.5 |
 
 **Teaching point.** Tokenizer vocabularies are learned from training data, which
-is overwhelmingly English. A Kazakh document can consume **twice** the context
-window of the same content in English, and on a paid API costs twice as much.
+is overwhelmingly English. A Kazakh document can consume **three times** the
+context window of the same content in English, and on a paid API costs three
+times as much.
 This is a real fairness issue, not a curiosity.
 
 **Push them further:** ask what this means for a Kazakh-language RAG system.
-Answer: half the documents fit in the same context, so chunking and retrieval
+Answer: a third of the documents fit in the same context, so chunking and retrieval
 quality matter correspondingly more.
 
 **Common mistake.** Comparing *token counts* between languages instead of
@@ -68,19 +69,28 @@ the header that opens the assistant's turn.
 
 ## 01-3 · `enable_thinking=True`
 
-> Set `enable_thinking=True`. What extra marker appears?
+> Set `enable_thinking=True`. Which markers disappear from the prompt,
+> and why were they there?
 
-✅ **Answer:** the template opens a `<think>` block after the assistant header,
-so the prompt ends roughly:
+✅ **Answer:** the empty `<think>` block disappears. With
+`enable_thinking=False`, Qwen3's template adds a block that is already open and
+closed, so the prompt ends:
 
 ```
 <|im_start|>assistant
 <think>
+
+</think>
+
 ```
 
-✅ **The subtle consequence**, worth pointing out explicitly: because the
-template *opens* the tag, the model only needs to generate the **closing**
-`</think>`. That is exactly why `split_thinking()` in
+The model sees that the thinking is "finished" and goes straight to the answer.
+With `enable_thinking=True` the prompt ends at the assistant header, and the
+model writes both tags itself.
+
+✅ **A related trap**, worth pointing out explicitly: the templates of some
+thinking-only models add the *opening* tag to the prompt, so the model
+generates only the **closing** `</think>`. That is why `split_thinking()` in
 `src/qwen_workshop/chat.py` handles output where `</think>` appears without a
 matching `<think>` — the opener never came from the model.
 
@@ -1240,9 +1250,10 @@ here.
 usually a slight *over*-estimate, because JSON punctuation and repeated keys
 tokenize efficiently in a BPE vocabulary.
 
-For Kazakh or Russian of the same character length, expect **roughly twice as
-many tokens** as the heuristic predicts (notebook 01 measured about 1.8–2.0
-chars/token for Cyrillic against ~4.0 for English).
+For Kazakh of the same character length, expect **roughly two and a half times
+as many tokens** as the heuristic predicts, and for Russian about a third more
+(about 1.6 chars/token for Kazakh and 3.0 for Russian, against the 4.0 the
+heuristic assumes).
 
 ```python
 from transformers import AutoTokenizer
@@ -1252,7 +1263,7 @@ print(real, "vs heuristic", estimate_tokens(json.dumps(triage_tools.schemas())))
 ```
 
 ✅ **Why it is a real bug, not a curiosity.** Budget a window with the
-heuristic, serve Kazakh-speaking users, and you overflow at roughly half the
+heuristic, serve Kazakh-speaking users, and you overflow at roughly 40% of the
 conversation length you planned for — silently, because overflow shows up as
 truncation rather than an error. The user sees an agent that forgets things,
 and only for them.
@@ -2151,22 +2162,23 @@ being told it exists.
 > 32k window. Does your chunking strategy from notebook 09 still work?
 
 🔬 **Expected shape:** whatever multiplier they measured in 22-1, the Kazakh
-document fits in roughly `1/multiplier` of the space. At 2x, half.
+document fits in roughly `1/multiplier` of the space. At 3x, a third.
 
-✅ **The answer to the design question is no, and for a specific reason.**
-Notebook 09 chunks by a token count. With the same token budget per chunk, a
-Kazakh chunk holds about half the *content* of an English one — so at the same
-`k`, retrieval returns half as much information.
+✅ **The answer to the design question is yes, and for a specific reason.**
+Notebook 09 chunks by **characters** (`max_chars=700`), not tokens. So a Kazakh
+chunk holds about as much *content* as an English one, and it does not need to
+be smaller.
 
-**The fix is one line:** chunk by **characters**, not tokens. Then chunks hold
-comparable content in both languages, and you size `k` against content rather
-than against an encoding artefact.
+**What does change is the token budget.** The same 700 characters cost about
+three times as many tokens in Kazakh, so the same `k` chunks fill three times as
+much of the window. Count the tokens of the assembled prompt before you send it,
+and lower `k` if the window is small.
 
-**Push them further:** what breaks if you chunk by characters? Your chunks are
-no longer a predictable number of tokens, so you can overflow the context
-window if you are not careful. The honest answer is to chunk by characters and
-*check* the token count, rather than to let the tokenizer dictate your
-semantics.
+**Push them further:** what would break if notebook 09 chunked by tokens? A
+Kazakh chunk would hold about a third of the content of an English one, so at
+the same `k` retrieval would return a third as much information. Chunk by
+characters and *check* the token count, rather than letting the tokenizer
+dictate your semantics.
 
 ---
 

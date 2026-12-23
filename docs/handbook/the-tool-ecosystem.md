@@ -112,8 +112,8 @@ by the standards of a real server.
 
 ### PEFT
 **Problem:** full fine-tuning needs ~96 GB for an 8B model.
-**Solution:** LoRA and friends — train under 1% of the parameters, produce a
-few-megabyte adapter. (Notebook 11.)
+**Solution:** LoRA and friends — train around 1% of the parameters, produce an
+adapter of tens of megabytes. (Notebook 11.)
 
 ### TRL
 **Problem:** implementing SFT and preference optimisation correctly is fiddly,

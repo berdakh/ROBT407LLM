@@ -332,19 +332,22 @@ except ImportError:
           "explains the mechanism; this cell gives you the number you actually pay.")
 ```
 
-> **Honesty note.** The authors could not run the cell above — this notebook
-> was written in an environment without `transformers`. The toy-BPE results
-> in 22.3 and 22.4 **were** run and are reproducible; the real Qwen3 figures
-> are yours to produce. Notebook 01 runs the same measurement across more
-> languages, so if you did notebook 01 you already have them.
+> **Honesty note.** The toy-BPE results in 22.3 and 22.4 were run and are
+> reproducible. The Qwen3 figures below were measured with the real
+> Qwen3-0.6B tokenizer, but on a larger sample than the cell above: the same
+> 488 passages in English, Russian and Kazakh from the public Belebele
+> dataset. Your own text will give somewhat different numbers. Notebook 01 runs the same
+> measurement across more languages.
 
-🔬 **What to expect:** a multiplier somewhere around **1.5–2.5x** for
-Russian and Kazakh against English. Lower than our toy BPE's 3x, because
-Qwen3's 151,936-token vocabulary is genuinely multilingual and does contain
-Cyrillic merges — but well above 1.0. **Write your number down**; the rest
+🔬 **What to expect:** a multiplier of about **1.8x for Russian** and
+**3x for Kazakh** against English. Eight passages in ten fell between 1.5x
+and 2.1x for Russian, and between 2.5x and 3.6x for Kazakh. Russian does much
+better than in our toy BPE, because Qwen3's 151,936-token vocabulary is
+genuinely multilingual and does contain Cyrillic merges. Kazakh gains far
+less from it. **Write your number down**; the rest
 of this notebook uses it.
 
-<img src="https://raw.githubusercontent.com/berdakh/ROBT407LLM/master/docs/assets/diagrams/lang-tax.svg" alt="How the cost compounds for Cyrillic text: the same sentence, then two bytes per character in UTF-8, then two to three times the tokens, hitting context, cost and latency at once" width="100%">
+<img src="https://raw.githubusercontent.com/berdakh/ROBT407LLM/master/docs/assets/diagrams/lang-tax.svg" alt="How the cost compounds for Cyrillic text: the same sentence, then two bytes per character in UTF-8, then about 1.8 times (Russian) or 3 times (Kazakh) the tokens, hitting context, cost and latency at once" width="100%">
 
 ## 22.6 · What the tax actually costs you
 
@@ -370,19 +373,19 @@ for metric in rows["English"]:
 ```
 
 Read the first row carefully. A 32k-token context window holds roughly
-**131,000 characters of English** and about **65,000 of Kazakh**. Your
-Kazakh users get *half the document*, silently, with no error message.
+**131,000 characters of English** and about **44,000 of Kazakh** at 3x. Your
+Kazakh users get *a third of the document*, silently, with no error message.
 
 The three consequences, in the order they will bite you:
 
 | | Effect |
 |---|---|
-| **Context** | Half the conversation, half the retrieved documents, half the chat history |
-| **Cost** | Twice the bill for the same content, on any per-token pricing |
-| **Latency** | Roughly twice the generation time — tokens are produced one at a time |
+| **Context** | Only a third as much conversation, retrieved text and chat history fits |
+| **Cost** | Three times the bill for the same content, on any per-token pricing |
+| **Latency** | Roughly three times the generation time — tokens are produced one at a time |
 
 The latency one is the most visible to users and the least discussed. A
-Kazakh answer of the same length takes about twice as long to stream.
+Kazakh answer of the same length takes about three times as long to stream.
 
 > **Exercise 3.** Take a real document you would put in a RAG system — a
 > university regulation, a contract, a manual — in both Kazakh and English
@@ -474,8 +477,8 @@ Retrieval degrades for a lower-resource language in two compounding ways,
 and neither is obvious from the English tutorials.
 
 **1. Chunks hold less.** If you chunk by tokens, a Kazakh chunk contains
-roughly half the content of an English one. Your retrieved context is
-therefore half as informative at the same `k`.
+roughly a third of the content of an English one. Your retrieved context is
+therefore a third as informative at the same `k`.
 
 **2. Embeddings are weaker.** Embedding models are trained on the same
 skewed corpora. Semantic similarity in Kazakh is measurably noisier than in
@@ -536,7 +539,7 @@ the licence on each — notebook 12's capstone and the
 2. **Chunk by characters, not tokens**, in any RAG system serving Kazakh.
 3. **Add a script check** to your tests so code-switching cannot pass
    silently (22.7).
-4. **Halve your assumed context budget** for Kazakh users until you have
+4. **Assume a third of the context budget** for Kazakh users until you have
    measured otherwise.
 5. **Try hybrid search before you try fine-tuning.** It is a day's work
    instead of a month's, and it addresses the failure you actually have.
@@ -548,7 +551,7 @@ the licence on each — notebook 12's capstone and the
 2. Why does a tokenizer trained on English-dominant data split Kazakh into
    single letters?
 3. Does a **bigger** vocabulary narrow or widen the gap? Why?
-4. Give the three practical costs of a 2x token multiplier.
+4. Give the three practical costs of a 3x token multiplier.
 5. Why does checking "is the answer Cyrillic?" fail to detect
    Russian/Kazakh code-switching, and what works instead?
 6. Name the two compounding reasons RAG degrades in Kazakh.

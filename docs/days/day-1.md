@@ -46,8 +46,8 @@ the explanation almost always reduces to this sentence.
 ## What to pay attention to
 
 **In notebook 01**, the chars-per-token table. English gets ~4 characters per
-token; Kazakh and Russian get ~2. The same document costs twice the context
-window. This is not a detail — it changes what is affordable.
+token; Russian gets ~3 and Kazakh ~1.6. The same document in Kazakh costs three
+times the context window. This is not a detail — it changes what is affordable.
 
 **In notebook 02**, your own numbers. Write down your RAM, your VRAM if any,
 and which model the recommender picked. You will need them all week.

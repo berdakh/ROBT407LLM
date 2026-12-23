@@ -310,8 +310,8 @@ W' = W + (alpha / r) * B @ A
     r   is the rank, and r << d
 ```
 
-With rank `r = 16` you train well under 1% of the parameters. The adapter is a
-few megabytes, you can keep dozens for different behaviours, and you remove one
+With rank `r = 16` you train about 0.5% of an 8B model, or 1.7% of a 0.6B one. The
+adapter is tens of megabytes, you can keep dozens for different behaviours, and you remove one
 by simply not loading it. **QLoRA** goes further, fine-tuning on top of a 4-bit
 base so a 14B model fits on a 16 GB GPU.
 

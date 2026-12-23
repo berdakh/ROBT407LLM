@@ -300,9 +300,9 @@ fine-tune. Stop at the first yes.
 
 **2. What does LoRA learn, and why is it so much cheaper?**
 Two thin matrices `B` and `A` whose product is added to the frozen weights:
-`W' = W + (α/r)·B@A`. At rank 16 that is **well under 1%** of the parameters, so
+`W' = W + (α/r)·B@A`. At rank 16 that is **about 1–2%** of a 0.6B model's parameters, and less of a bigger one, so
 gradients and optimiser state shrink proportionally. Full fine-tuning of an 8B
-model needs ~96 GB; LoRA fits on a consumer GPU, and the adapter is a few MB.
+model needs ~96 GB; LoRA fits on a consumer GPU, and the adapter is tens of MB.
 
 **3. How would you detect overfitting on 12 examples?**
 Loss collapsing to near zero within a few steps; the model reproducing training
@@ -346,7 +346,7 @@ drops impossibly fast is the classic signature of a broken mask.**
 **4. What loss does an untrained model have, and why that number?**
 `ln(vocab_size)`. A model with no information assigns uniform probability
 `1/V` to every token, and `−ln(1/V) = ln(V)`. For this notebook's character
-vocabulary that is about **4.6**; for Qwen3's 151,936 tokens it is **11.9**.
+vocabulary that is about **5.3**; for Qwen3's 151,936 tokens it is **11.9**.
 Knowing this number is what lets you tell "slow start" from "not training".
 
 **5. What does rising validation loss with falling training loss mean?**
@@ -844,10 +844,10 @@ as merges go from 500 to 4,000. Extra merges go to whatever is frequent, which
 is English, so scaling the vocabulary scales the advantage. The fix is a
 corpus where the language is not a rounding error — not a bigger vocabulary.
 
-**4. Give the three practical costs of a 2x token multiplier.**
-**Context** — a 32k window holds ~131k characters of English but only ~65k of
-Kazakh, so users silently get half the document. **Cost** — twice the bill for
-the same content on per-token pricing. **Latency** — roughly twice the
+**4. Give the three practical costs of a 3x token multiplier.**
+**Context** — a 32k window holds ~131k characters of English but only ~44k of
+Kazakh, so users silently get a third of the document. **Cost** — three times the bill for
+the same content on per-token pricing. **Latency** — roughly three times the
 generation time, since tokens are produced one at a time. ✅ The third is the
 most visible to users and the least discussed.
 
@@ -860,7 +860,7 @@ contains several; a Russian sentence contains none.
 
 **6. Name the two compounding reasons RAG degrades in Kazakh.**
 **Chunks hold less** — chunking by tokens means a Kazakh chunk carries about
-half the content, so retrieval is half as informative at the same `k`. And
+a third of the content, so retrieval is a third as informative at the same `k`. And
 **embeddings are weaker**, because embedding models are trained on the same
 skewed corpora, so recall drops *on top of* the smaller chunks. Fix the first
 immediately by chunking on characters.

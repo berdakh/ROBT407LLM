@@ -37,16 +37,16 @@ common sequences get their own token.
 |---|---|
 | English | ~4 |
 | Code | ~3 |
-| Russian | ~2 |
-| Kazakh | ~2 |
+| Russian | ~3 |
+| Kazakh | ~1.6 |
 | Chinese | ~1.5 |
 
 This has consequences people rarely connect back to tokenization:
 
 - **Letter counting fails.** "How many r's in strawberry" asks about characters
   inside opaque chunks. The fix is a tool, not a better model.
-- **Non-English text costs more.** Same document, twice the tokens, twice the
-  context and twice the price. This is a genuine fairness issue.
+- **Non-English text costs more.** Same document in Kazakh: three times the
+  tokens, context and price. This is a genuine fairness issue.
 - **Numbers are fragile.** `1234567` may split unpredictably, which is part of
   why arithmetic is unreliable.
 - **Rare names get shredded** into several tokens and are easier to garble.

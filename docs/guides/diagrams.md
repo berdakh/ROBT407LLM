@@ -288,7 +288,7 @@ The residual stream runs straight down; everything else is a correction to it.
 Notebook 22 and the [language guide](kazakh-and-russian.html). Each step
 multiplies the one before it.
 
-<img src="../assets/diagrams/lang-tax.svg" alt="The same sentence, then two bytes per character in UTF-8, then two to three times the tokens, with the multiplier hitting context, cost and latency at once" width="100%">
+<img src="../assets/diagrams/lang-tax.svg" alt="The same sentence, then two bytes per character in UTF-8, then about 1.8 times (Russian) or 3 times (Kazakh) the tokens, with the multiplier hitting context, cost and latency at once" width="100%">
 
 ---
 

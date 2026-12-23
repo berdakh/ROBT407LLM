@@ -104,7 +104,7 @@ which is not a comparison. See
 [handbook chapter 8](../handbook/who-builds-them.html#total-parameters-and-active-parameters).
 
 **Adapter** — A small set of trained weights added to a frozen base model. See
-*LoRA*. A few megabytes rather than a few gigabytes.
+*LoRA*. Tens of megabytes rather than gigabytes.
 
 **Agent** ⭐ — A model in a loop with tools, deciding for itself what to do next.
 Distinguished from a *chain*, where you decide the steps. See

@@ -63,7 +63,7 @@ def chunk_text(
     """Split text into overlapping chunks that respect paragraph boundaries.
 
     Why character counts and not tokens? Because it is transparent and close
-    enough: ~4 characters per token for English, ~2-3 for Russian or Kazakh.
+    enough: ~4 characters per token for English, ~3 for Russian, <2 for Kazakh.
     Why overlap? So a sentence that straddles a boundary still appears whole
     in at least one chunk.
 
