@@ -55,7 +55,7 @@ at 2 tok/s ruins a session.
 
 **3. Where is your cache, and how would you move it?**
 `~/.cache/huggingface/hub` by default; move it with `export HF_HOME=/path`.
-Bonus for knowing `huggingface-cli scan-cache` and `delete-cache`.
+Bonus for knowing `hf cache ls` and `hf cache rm`.
 
 **4. Why prefer `.safetensors` over `.bin`?**
 `.bin` is a Python **pickle** — loading it executes arbitrary code from whoever
@@ -183,7 +183,7 @@ selection. Saying *when* to use a tool matters more than saying what it does.
 Any three of: never `eval`/`exec` model output; never build SQL or shell strings
 from it; allow-list rather than deny-list; confine file access (check
 `path.resolve().is_relative_to(root)`); read-only by default; require
-confirmation for irreversible actions; cap output size.
+approval by a person for irreversible actions, checked in your code; cap output size.
 
 ---
 
@@ -373,12 +373,13 @@ used at inference, so training matches serving. `.jsonl` because one JSON object
 per line means you can stream a file larger than memory, append without
 rewriting, and `wc -l` it; a single top-level JSON array gives up all three.
 
-**2. What is loss masking, and which scheme is the usual default?**
-Marking which tokens the loss is computed on. The usual default is
+**2. What is loss masking, and which scheme do you normally want?**
+Marking which tokens the loss is computed on. You normally want
 **completion-only**: the system and user tokens are labelled `-100` so they are
 read as context but never graded, and only the assistant tokens contribute to
 the loss. Grading the prompt teaches the model to generate plausible user
-questions — a skill nobody wanted.
+questions — a skill nobody wanted. In `trl`, rows with a `messages` list need
+`assistant_only_loss=True` for this; it is not the default.
 
 **3. Why are near-duplicates worse than exact duplicates?**
 Exact duplicates are trivially detectable by hashing, so they get removed.
@@ -440,7 +441,7 @@ both.
 the rejected answer down rather than the chosen answer up — and both can sink
 together. The model is becoming less likely to produce either answer, which
 shows up as bland, hedging, interchangeable output. Lower the learning rate,
-lower β, and inspect the pairs: if `chosen` and `rejected` are both poor, the
+stop earlier or *raise* β, and inspect the pairs: if `chosen` and `rejected` are both poor, the
 data is the problem.
 
 **6. Chosen answers average twice the length of rejected ones. What will the
@@ -481,11 +482,11 @@ Then at the step where it bottomed — that checkpoint is the model you wanted.
 0.354 (step 300) → 0.689 (step 3000).
 
 **4. Why did clipping at 1.0 fail to rescue the `lr=30` run?**
-Because the gradients were never large. Every logged norm stayed below 1.0 and
-the clip fired on only 52 of 401 steps. The failure was a **sane gradient times
-an insane learning rate**, and no threshold on the gradient can detect that.
-Clipping at 0.1 "worked" only by firing on a third of the steps, which is a
-step-size cap doing the learning rate's job badly.
+Because the gradients were not the main problem. The largest norm was about 3.3,
+and the clip fired on only 52 of 401 steps. On all the others a **sane gradient
+was multiplied by an insane learning rate**, and no threshold on the gradient can
+detect that. Clipping at 0.1 makes the train loss look good, but the validation
+loss of 1.66 is still worse than chance.
 
 **5. What is gradient clipping actually for, then?**
 **Rare, catastrophic batches.** One abnormal example, one full-size step, and a
@@ -529,7 +530,7 @@ Because the model is **stateless**. Every call knows only what is in the
 messages you send, and when it returns, nothing persists. "The agent
 remembers" always means *your code put something in the next request* — which
 turns a vague aspiration into a budget decision with a hard constraint: the
-context window is finite and you pay for every token in it twice.
+context window is finite, and you pay for all of it again with every call.
 
 **2. Why does `safe_path` call `resolve()` before checking?**
 `resolve()` collapses `..` and follows symlinks **first**, so the check runs
@@ -583,6 +584,8 @@ which is more than a summary offers.
 **1. What can a plan check that ReAct structurally cannot?**
 **That the work is finished.** A ReAct agent stops when the model feels done;
 with a plan, "did every task reach `done`?" is a property of a data structure.
+(`Plan.complete` is a weaker test: it is also true after failures and for an empty
+plan.)
 A plan is also **reviewable before it runs**, which ReAct cannot be — the first
 time you see the shape of the work is in the trace afterwards.
 
@@ -662,8 +665,8 @@ the router reads to choose. "Handles data" routes nothing. It is the same
 lesson as tool descriptions in notebook 10.5, one level up.
 
 **6. What is the handoff cost of an orchestrator with three specialists?**
-About **three times the model calls** of one agent with three tools (roughly 8
-versus 3), plus **seven handoff messages**, each a lossy summary. You are
+About **four times the model calls** of one agent with three tools (roughly 8
+versus 2), plus **seven handoff messages**, each a lossy summary. You are
 buying context and tool separation; if you do not need either, you are paying
 for nothing.
 
@@ -672,6 +675,8 @@ The **cap** because the pair will otherwise trade refinements forever, sounding
 productive at two model calls per round. The **token** because prose has no
 reliable way to express approval — "Looks good to me, although the tone is off"
 is not an acceptance, and without an explicit `APPROVED` it will be read as one.
+✅ Bonus: `"APPROVED" in "NOT APPROVED"` is true, so the critic must write its
+objections without the token, or you compare the whole reply.
 
 **8. Why is a team harder to debug than one agent, not easier?**
 In one agent, a single transcript holds every fact and decision and you can
@@ -772,11 +777,11 @@ head width and softmax saturates — 96% of the weight on one position at
 $$d_k = 64$$. Since the softmax derivative goes like $$p(1-p)$$, a saturated
 row yields **no gradient** and the model stops learning.
 
-**3. Why must the mask use $$-\infty$$ rather than a large negative number?**
-Because the mask value must underflow to exactly zero **in the dtype you
-actually compute in**. `-1e9` happens to work in float64 and is not even
-representable in float16; under mixed precision the dtype changes beneath you.
-A leak here is invisible in the loss (training looks *better*) and corrupts
+**3. Why use $$-\infty$$ for the mask rather than a negative number of your choice?**
+Because the weight must become exactly zero **in the format you actually compute
+in**. A small constant such as `-10` leaks. `-1e9` does not leak, but `float16`
+cannot represent it, and PyTorch stops with an error. $$-\infty$$ works in every
+format. A leak is invisible in the loss (training looks *better*) and corrupts
 evaluation, because the model learned to use a signal that is absent at
 inference.
 
@@ -798,7 +803,7 @@ relative ("the adjective before this noun"), not absolute ("the word at index
 learned absolute embedding.
 
 **6. Multi-head attention with $$h$$ heads costs the same as one head. Why?**
-Because $$d_k = d_{\text{model}}/h$$. The heads **split** a fixed width rather
+Because $$d_k = d_{\text{model}}/h$$ in the standard design. The heads **split** a fixed width rather
 than adding to it, so the projections and the matmuls total the same work.
 Eight heads of width 64 cost what one head of width 512 costs — you are
 spending the same budget on several narrow views instead of one wide one.
@@ -815,21 +820,23 @@ itself is never normalised, keeping that path clean.
 **8. Which holds more parameters, attention or the MLP? Which dominates FLOPs
 at 512 tokens?**
 The **MLP** holds more parameters: $$3d_{\text{model}}d_{ff}$$ against
-$$4d_{\text{model}}^2$$ — 9.4 M against 4.2 M at Qwen3-0.6B's dimensions. At
+$$4d_{\text{model}}^2$$ — 9.4 M against 4.2 M for the textbook design, and against
+6.3 M for Qwen3-0.6B, whose heads are wider. At
 512 tokens the **projections** dominate the FLOPs; the attention matmuls are
-about 8% of them. Attention only takes over past roughly
-$$n = 4d_{\text{model}} + 3d_{ff}$$ tokens, which is ≈13,000 for that model.
+about 8% of them (13% for Qwen3-0.6B). Attention only takes over past roughly
+$$n = 2d_{\text{model}} + 1.5\,d_{ff}$$ tokens, which is 6,656 for the textbook
+design and 3,840 for Qwen3-0.6B.
 
 ---
 
 ## 22 · Working in Kazakh and Russian
 
-**1. How many bytes does a Cyrillic character take in UTF-8, and why is that
-only a floor?**
-**Two**, against one for ASCII — exact and unavoidable. It is only a floor
-because bytes are not tokens: the tokenizer adds a further penalty on top, and
-that second penalty is larger and is a design choice rather than a property of
-the encoding.
+**1. How many bytes does a Cyrillic character take in UTF-8, and why does that
+not tell you the number of tokens?**
+**Two**, against one for ASCII. Bytes are not tokens: the tokenizer joins bytes
+into larger pieces, and how well it does that depends on its training data. With
+Qwen3, Russian costs about 1.8 times the tokens of English and Kazakh about 3
+times, although both take two bytes per letter.
 
 **2. Why does a tokenizer trained on English-dominant data split Kazakh into
 single letters?**
@@ -838,14 +845,14 @@ BPE repeatedly merges the **most frequent adjacent pair**. In a corpus that is
 Cyrillic never gets merged beyond single characters. Not malice or bad design —
 a greedy algorithm optimising for the data it was given.
 
-**3. Does a bigger vocabulary narrow or widen the gap?**
-**Widens it.** The notebook measures the multiplier growing from 2.0x to 3.2x
+**3. Does a bigger vocabulary, trained on the same data, narrow or widen the gap?**
+**Widens it.** The notebook measures the multiplier growing from 1.9x to 3.2x for Kazakh
 as merges go from 500 to 4,000. Extra merges go to whatever is frequent, which
 is English, so scaling the vocabulary scales the advantage. The fix is a
 corpus where the language is not a rounding error — not a bigger vocabulary.
 
 **4. Give the three practical costs of a 3x token multiplier.**
-**Context** — a 32k window holds ~131k characters of English but only ~44k of
+**Context** — a 32k window holds ~157k characters of English but only ~52k of
 Kazakh, so users silently get a third of the document. **Cost** — three times the bill for
 the same content on per-token pricing. **Latency** — roughly three times the
 generation time, since tokens are produced one at a time. ✅ The third is the
@@ -858,12 +865,13 @@ scores 1.0 on that test. What works is counting the nine letters Kazakh has
 and Russian does not: **ә ғ қ ң ө ұ ү һ і**. Almost any real Kazakh sentence
 contains several; a Russian sentence contains none.
 
-**6. Name the two compounding reasons RAG degrades in Kazakh.**
-**Chunks hold less** — chunking by tokens means a Kazakh chunk carries about
-a third of the content, so retrieval is a third as informative at the same `k`. And
+**6. Name the two reasons RAG degrades in Kazakh.**
+**The same content costs three times the tokens** — cut by tokens, a Kazakh chunk
+carries about a third of the content; cut by characters, the same `k` chunks fill
+three times as much of the window. And
 **embeddings are weaker**, because embedding models are trained on the same
-skewed corpora, so recall drops *on top of* the smaller chunks. Fix the first
-immediately by chunking on characters.
+skewed corpora, so recall drops on top of that. Chunk by characters and count the
+tokens of the finished prompt.
 
 **7. Will LoRA fine-tuning reduce your token costs?**
 **No.** An adapter changes behaviour, not the vocabulary. The tokenizer is

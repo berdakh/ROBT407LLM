@@ -155,7 +155,7 @@ def _download_hint(repo_id: str, exc: Exception) -> str:
         hints += [
             "This looks like a gated or private repo. Accept the licence on the",
             "model page, then authenticate:",
-            "    huggingface-cli login",
+            "    hf auth login",
         ]
     elif "connection" in text or "timed out" in text or "network" in text or "resolve" in text:
         hints += [
@@ -171,7 +171,7 @@ def _download_hint(repo_id: str, exc: Exception) -> str:
             f"Out of disk. The cache lives at {current}.",
             "Free space, or move the cache to a bigger drive:",
             "    export HF_HOME=/path/with/space/huggingface",
-            "Then clean old downloads with:  huggingface-cli delete-cache",
+            "Then clean old downloads with:  hf cache rm model/<name>   (list them: hf cache ls)",
         ]
     elif "out of memory" in text or "cuda" in text:
         hints += [

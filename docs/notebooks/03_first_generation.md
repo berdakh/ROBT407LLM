@@ -325,9 +325,14 @@ Compare against four sequential calls. On a GPU the batch is typically
 compute-bound.
 
 ```python
+# The same settings as the batch: a fair comparison has the same length limit.
+from qwen_workshop.chat import SamplingParams
+
+same_settings = SamplingParams(temperature=0.7, top_p=0.8, max_new_tokens=60)
+
 with Timer("4 sequential calls"):
     for q in questions:
-        chat(qwen, q, sampling=None)
+        chat(qwen, q, sampling=same_settings)
 ```
 
 ## 3.9 · Free your memory
@@ -336,12 +341,11 @@ In Jupyter, a model stays loaded until you explicitly drop it. This is the
 number one cause of `CUDA out of memory` halfway through a session.
 
 ```python
-def free_memory(*objects) -> None:
-    """Delete references and empty the CUDA cache."""
-    import gc
+import gc
 
-    for obj in objects:
-        del obj
+
+def empty_cache() -> None:
+    """Collect unreachable objects and return cached GPU memory."""
     gc.collect()
     if torch.cuda.is_available():
         torch.cuda.empty_cache()
@@ -350,10 +354,16 @@ def free_memory(*objects) -> None:
         print("CPU mode - memory returns to the OS after garbage collection.")
 
 
-# Keep `qwen` for now; run this when you move on.
-# free_memory(qwen)
-print("Call free_memory(qwen) before loading a different model.")
+# Keep `qwen` for now. When you move on, delete the name first, then clean up:
+# del qwen
+# empty_cache()
+print("Run `del qwen`, then `empty_cache()`, before loading a different model.")
 ```
+
+The `del` has to happen **here**, in the notebook. A helper such as
+`free_memory(qwen)` cannot do it for you: `del` inside a function removes only
+the function's own name for the model, and your variable `qwen` keeps the model
+alive.
 
 ## Checkpoint
 

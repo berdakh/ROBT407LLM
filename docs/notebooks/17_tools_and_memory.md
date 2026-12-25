@@ -254,6 +254,9 @@ def file_to(name: str, category: str) -> str:
     if not source.is_file():
         raise ToolError(f"no such file: {name!r}")
     target = safe_path(f"_sorted/{category}/{source.name}")
+    if target.exists():
+        # `shutil.move` would silently replace it. Losing a file is worse than failing.
+        raise ToolError(f"{source.name!r} already exists in {category}. Nothing was moved.")
     shutil.move(str(source), str(target))
     return f"moved {source.name} -> _sorted/{category}/"
 
@@ -617,8 +620,10 @@ can read it and correct it.** Try that with a compacted context.
 > `remember(key, value, *, confirm_overwrite=False)` that raises a
 > `ToolError` naming the existing value when the key exists and
 > `confirm_overwrite` is False. Script a run where the model overwrites a
-> rule, reads the refusal, and re-calls with the flag. Then say why this is
-> the same pattern as `send_message(confirmed="yes")` from notebook 10.
+> rule, reads the refusal, and re-calls with the flag. This is the same pattern
+> as `send_message(confirmed="yes")` from notebook 10, and it has the same
+> weakness: **the model fills in the flag itself.** Say what the flag does
+> protect against, what it does not, and where a real approval would go.
 
 ## 17.8 · What to store where
 

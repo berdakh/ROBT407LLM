@@ -41,7 +41,7 @@ BACKENDS: dict[str, dict] = {
         "base_url": "http://localhost:8080/v1",
         "api_key": "no-key",
         "model": "qwen3-0.6b",
-        "start": "llama-server -hf Qwen/Qwen3-0.6B-GGUF:Q4_K_M -c 8192",
+        "start": "llama-server -hf Qwen/Qwen3-0.6B-GGUF:Q8_0 -c 8192",
     },
     "lmstudio": {
         "base_url": "http://localhost:1234/v1",
@@ -181,15 +181,15 @@ def complete(
 
     Servers expose the thinking toggle differently:
 
-    * vLLM  -> ``extra_body={"chat_template_kwargs": {"enable_thinking": False}}``
-    * Ollama -> ``extra_body={"think": False}``
-
-    so we set both and let the server ignore the one it does not know.
+    * vLLM, llama.cpp -> ``extra_body={"chat_template_kwargs": {"enable_thinking": False}}``
+    * Ollama -> ``reasoning_effort="none"`` (its OpenAI-compatible API does not
+      read ``think``, which belongs to the native API)
     """
     extra_body = dict(kwargs.pop("extra_body", {}) or {})
     if enable_thinking is not None:
         extra_body.setdefault("chat_template_kwargs", {"enable_thinking": enable_thinking})
-        extra_body.setdefault("think", enable_thinking)
+        if backend.name == "ollama" and not enable_thinking:
+            kwargs.setdefault("reasoning_effort", "none")
 
     request: dict = {
         "model": backend.model,

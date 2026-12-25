@@ -29,15 +29,15 @@ faith. In this notebook you watch it happen.
 You will build a small transformer, train it on a few hundred kilobytes of
 text, and sample from it every few hundred steps. It goes from random
 characters, to things that look like words, to actual words and punctuation —
-in about five minutes on a laptop CPU.
+in about 5 to 15 minutes on a laptop CPU.
 
 By the end you will be able to:
 
 1. explain next-token prediction as a loss you have personally watched fall;
 2. name every component of a transformer block because you wrote it;
 3. read a training curve and say what it means;
-4. explain why this exact procedure, scaled up 10 million times, produces
-   something that knows facts.
+4. explain why the same basic procedure, with millions of times more text,
+   produces something that knows facts.
 
 **This is the only notebook where you train a model from random weights.**
 Everything else in the workshop adapts somebody else's.
@@ -85,10 +85,10 @@ We train on the workshop's own documentation. It is a few hundred kilobytes
 of English prose with a consistent vocabulary — small enough to train on in
 minutes, structured enough that progress is obvious when you sample from it.
 
-Real pre-training uses 10–15 *trillion* tokens. We use about 700,000
-characters. The procedure is identical; only the scale differs, and that
-difference is the entire story of why large models know things and this one
-will not.
+Real pre-training uses *trillions* of tokens (Llama 3: about 15 trillion). We
+use about 700,000 characters. The basic procedure is the same; what differs
+most is the scale, and that is the main reason why large models know things
+and this one will not.
 
 ```python
 def load_corpus() -> str:
@@ -117,7 +117,7 @@ Notebook 01 used Qwen's tokenizer. Here we build our own, and the simplest
 one that works: **one token per character**.
 
 This is a real design choice with real consequences. A character tokenizer
-has a tiny vocabulary (~100 entries instead of 150,000), so the model's
+has a tiny vocabulary (about 200 entries instead of 150,000), so the model's
 embedding and output layers are small — which is exactly what we want on a
 CPU. The cost is that sequences are ~4× longer in tokens, so the model has to
 look further back to see the same amount of text.
@@ -151,10 +151,14 @@ print("decode(...)     ->", decode(encode("hello")))
 # The whole corpus as one long tensor of token ids.
 data = torch.tensor(encode(corpus), dtype=torch.long)
 
-# Hold out the last 5% to measure generalisation. Without this you cannot tell
-# learning from memorisation - which is the entire point of section 13.7.
-split = int(0.95 * len(data))
-train_data, val_data = data[:split], data[split:]
+# Hold out 5% to measure generalisation. Without this you cannot tell learning
+# from memorisation - which is the entire point of section 13.8.
+# Not the LAST 5%: the files at the end of the corpus are mostly about Kazakh
+# and Russian, so you would test on a different kind of text from the one you
+# train on. Cut the corpus into pieces and hold back every twentieth one.
+pieces = data.split(5000)
+train_data = torch.cat([p for i, p in enumerate(pieces) if i % 20 != 19])
+val_data = torch.cat([p for i, p in enumerate(pieces) if i % 20 == 19])
 print(f"train: {len(train_data):,} tokens")
 print(f"val  : {len(val_data):,} tokens")
 ```
@@ -334,7 +338,7 @@ loss is far from this, something is wrong with the setup.
 _, initial_loss = model(*get_batch("train"))
 print(f"loss at initialisation : {initial_loss.item():.3f}")
 print(f"ln(vocab_size) = ln({VOCAB_SIZE}) : {math.log(VOCAB_SIZE):.3f}")
-print("\nThey match, so the model starts out genuinely uncertain.")
+print("\nThey are close, so the model starts out genuinely uncertain.")
 ```
 
 <img src="https://raw.githubusercontent.com/berdakh/ROBT407LLM/master/docs/assets/diagrams/tr-training-loop.svg" alt="One training step: batch, forward, loss, backward, weight update, then repeat. Gradient clipping and the learning-rate schedule modify the update. The loop reports train loss, validation loss, learning rate and gradient norm." width="100%">
@@ -357,8 +361,9 @@ uniformly. Knowing that number is how you tell "learning slowly" from
 
 ## 13.6 · Train it
 
-Now the loop. Read it once: this is the whole of pre-training, and the only
-difference at GPT scale is the number of zeros.
+Now the loop. Read it once: this is the core of pre-training. Large runs add a
+lot of engineering around it (thousands of GPUs, checkpoints, mixed
+precision), but they repeat the same few lines.
 
 ```python
 @torch.no_grad()
@@ -379,7 +384,8 @@ def estimate_loss(eval_iters: int = 50) -> dict:
 MAX_STEPS = 2000 if DEVICE == "cpu" else 5000
 EVAL_EVERY = 250
 
-optimizer = torch.optim.AdamW(model.parameters(), lr=3e-4, weight_decay=0.1)
+# No learning rate here: the scheduler below sets it at every step.
+optimizer = torch.optim.AdamW(model.parameters(), weight_decay=0.1)
 # Cosine decay with a short warmup: the standard schedule, and it matters more
 # than people expect. A constant high LR plateaus early.
 # The loop below runs MAX_STEPS + 1 times (so the last step is also evaluated),
@@ -398,6 +404,8 @@ for step in range(MAX_STEPS + 1):
         elapsed = time.time() - start_time
         print(f"step {step:>5}  train {losses['train']:.4f}  "
               f"val {losses['val']:.4f}  ({elapsed:.0f}s)")
+        # Watch it learn to spell: a short sample at every evaluation.
+        print(f"            {decode(model.generate(start, max_new_tokens=60)[0, 1:])!r}")
 
     xb, yb = get_batch("train")
     _, loss = model(xb, yb)
@@ -473,8 +481,9 @@ except ImportError:
 | Sudden spike | A bad batch, or the LR is too high | lower the LR, check gradient clipping |
 
 With 700k characters and 0.8M parameters you are close to the overfitting
-boundary. If your validation loss turned upward, you watched memorisation
-begin — which is exactly what deduplication (handbook 3, phase 0) exists to
+boundary. A last step up of 0.01 means nothing, because every number is an
+average over random batches. But if your validation loss clearly turned upward,
+you watched memorisation begin — which is exactly what deduplication (handbook 3, phase 0) exists to
 prevent at scale.
 
 > **Exercise 1.** Train for 6000 steps instead of 2000. Does validation loss
@@ -485,15 +494,15 @@ prevent at scale.
 > **memorising past exam papers**: perfect on the ones you have seen, lost on
 > the real thing. The fix is more papers, not more revision.
 
-## 13.9 · Scale is the only difference
+## 13.9 · Scale is the main difference
 
-You have now done, end to end, what costs labs millions of dollars. The
-procedure was identical. Here is what separates them.
+You have now done, end to end, what costs labs millions of dollars. The core
+of the procedure was the same. Here is what separates them.
 
 ```python
-ours = {"params": n_params, "tokens": len(train_data), "steps": MAX_STEPS}
-gpt3 = {"params": 175e9, "tokens": 300e9, "steps": 300_000}
-llama3_8b = {"params": 8e9, "tokens": 15e12, "steps": 1_000_000}
+ours = {"params": n_params, "tokens": len(train_data)}
+gpt3 = {"params": 175e9, "tokens": 300e9}
+llama3_8b = {"params": 8e9, "tokens": 15e12}
 
 print(f"{'':<16}{'parameters':>14}{'train tokens':>16}{'tokens/param':>14}")
 print("-" * 60)
@@ -506,6 +515,8 @@ print(f"\nLlama 3 8B saw {llama3_8b['tokens'] / ours['tokens']:,.0f}x more text 
 ```
 
 Look at the last column against handbook chapter 3's scaling-laws section.
+Ours is not a fair comparison, because one of our tokens is a single
+character, but the direction is clear.
 GPT-3 used ~2 tokens per parameter; Chinchilla found ~20 to be
 compute-optimal; Llama 3 8B used nearly 2,000 because **inference cost
 dominates** once a model is trained. That is why good small models exist.
@@ -523,7 +534,7 @@ Be clear about what you built, because the gap is the rest of the workshop:
 |---|---|
 | Completes text | Follows instructions (phase 2 installs that) |
 | 0.8M parameters | 0.6B–400B |
-| 700k characters of one website | 10–15 trillion tokens |
+| 700k characters of one website | trillions of tokens |
 | Character tokens | Subword (BPE) tokens |
 | No chat template, no roles | ChatML, system prompts, tools |
 | Knows the shape of English | Knows facts |

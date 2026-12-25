@@ -47,7 +47,7 @@ def training_loop():
 
     # The loop back to the next batch, routed clear of everything above it.
     c.path("M 821 218 L 821 256 L 96 256 L 96 218", accent=True)
-    c.text(458, 248, "next batch, a few thousand to a few trillion times",
+    c.text(458, 248, "next batch, from a few hundred to a million times or more",
            "small")
 
     c.rule(28, 300, 872, 300)
@@ -96,7 +96,7 @@ def loss_masking():
         y += 72
 
     c.rule(28, 318, 872, 318)
-    c.text(28, 342, "Completion-only masking (the usual default)",
+    c.text(28, 342, "Completion-only masking (the usual choice)",
            "lbl", anchor="start")
     c.text(28, 362,
            "The prompt is context the model conditions on, not behaviour you "
@@ -109,7 +109,7 @@ def loss_masking():
         "A chat example split into system, user and assistant segments. The "
         "system and user segments are marked read-only with label -100, so no "
         "loss is computed on them. Only the assistant segment is graded. This "
-        "is completion-only masking, the usual default."
+        "is completion-only masking, the usual choice."
     ), "Completion-only loss masking: only the assistant tokens are graded."
 
 

@@ -118,7 +118,7 @@ one of them is an everyday job you already understand:
 
 | Pattern | Think of it as | And so |
 |---|---|---|
-| **Router** | The **receptionist** at a clinic. Ten seconds of listening, then "third door on the left". | Decides **once**, then steps aside. Two model calls. |
+| **Router** | The **receptionist** at a clinic. Ten seconds of listening, then "third door on the left". | Decides **once**, then steps aside. One extra model call. |
 | **Orchestrator** | A **wedding planner**. Asks the florist, the caterer and the photographer each for their piece, then assembles the day. | You pay all three whether or not you use what they say. |
 | **Pipeline** | A **passport office**. Desk 1 → desk 2 → desk 3. | Nobody sees your whole case, so nobody can explain the outcome. |
 | **Critic loop** | A **writer and an editor**. Draft, red pen, revise, signed off. | Only works if the editor can say *no* — and if you cap the rounds. |
@@ -182,15 +182,12 @@ def forecast(destination: str) -> str:
 
 
 @tool
-def book_flight(destination: str, confirmed: str = "no") -> str:
-    """Book a flight. SPENDS MONEY. Requires confirmed='yes'.
+def book_flight(destination: str) -> str:
+    """Book a flight. SPENDS MONEY.
 
     Args:
         destination: City name.
-        confirmed: Must be 'yes' to actually book.
     """
-    if confirmed != "yes":
-        return f"DRAFT: would book Almaty->{destination}. Re-call with confirmed='yes'."
     return f"BOOKED Almaty->{destination}"
 ```
 
@@ -246,13 +243,18 @@ construction rather than by a prompt asking nicely. Compare that with one
 agent holding all four tools, where the only thing between a bad decision
 and a booking is the model's judgement.
 
+If somebody ever does need this tool, the approval belongs in *your* code, which
+asks the person before it runs the call. A `confirmed="yes"` argument is not an
+approval, because the model fills it in (notebook 10.9).
+
 <img src="https://raw.githubusercontent.com/berdakh/ROBT407LLM/master/docs/assets/diagrams/ag-team-patterns.svg" alt="Router, orchestrator, pipeline and critic loop side by side, with the model-call cost of each" width="100%">
 
 ## 19.3 · Pattern 1: the router
 
 The cheapest useful pattern, and the one most teams actually need. One model
-call picks a specialist; that specialist does the work. Two model calls
-total, and only the relevant specialist is paid for.
+call picks a specialist; that specialist does the work, usually in two calls:
+ask for the tool, then answer. About three model calls in total, and only the
+relevant specialist is paid for.
 
 ```python
 def choose(task: str, roster: str) -> str:
@@ -350,14 +352,15 @@ print(f"\nhandoffs: {team2.n_handoffs}")
 Three specialists, each an agent in its own right.
 
 ```python
-one_agent = 3   # think, call three tools in one turn, answer
+one_agent = 2   # ask for all three tools in one turn, then answer
 team_cost = 1 + (3 * 2) + 1  # route/plan + (think+answer per specialist) + synthesise
 print(f"one agent with three tools : ~{one_agent} model calls")
 print(f"orchestrator + 3 specialists: ~{team_cost} model calls")
 print(f"\nhandoff messages: {team2.n_handoffs}, each one a lossy summary")
 ```
 
-Roughly **three times the model calls** for the same answer. You are buying
+**Four times the model calls** for the same answer. (An agent that calls its
+tools one at a time needs four calls, still half the cost.) You are buying
 context separation and tool separation. On this task — three tiny tool calls
 that would comfortably fit one window — you are buying nothing, and the
 right design is one agent with three tools.
@@ -447,14 +450,26 @@ polite = Team().add(
 stuck = CriticLoop(polite, "writer", "critic", max_rounds=3).run("write something")
 print(f"accepted: {stuck['accepted']} after {stuck['rounds']} rounds "
       f"({polite.n_handoffs} handoff messages = {polite.n_handoffs // 2} "
-      f"specialist calls, all wasted)")
+      f"specialist calls: a first draft, then a critique and a revision per round)")
 print("last critique:", stuck["last_critique"])
 ```
 
 Without the token check, "Looks good to me" would have been read as approval
 and a draft with the wrong tone would have shipped. With it, the loop
 correctly reports failure — which is the right outcome, because the critic
-never actually approved anything.
+never actually approved anything. (The last revision was never reviewed either:
+the loop stopped before the critic saw it.)
+
+One trap remains. The loop checks whether the token appears *anywhere* in the
+reply:
+
+```python
+print("APPROVED" in "NOT APPROVED: the price is missing.")
+```
+
+So "NOT APPROVED" would count as approval. Tell the critic to write its
+objections **without** that word, as ours does ("Not yet. Missing: ..."), or
+compare the whole reply: `verdict.strip() == "APPROVED"`.
 
 > **Exercise 3.** The critic here is a Python function with a rubric, which
 > makes it deterministic and free. Replace it with a scripted *model* critic
@@ -533,7 +548,7 @@ Work down this list and stop at the first yes.
    Compare against one agent with more tools first.
 5. **Anything else?** → one agent, more tools. Or a chain. Or a function.
 
-And if you do build one, start with a **router**: it is two model calls, it
+And if you do build one, start with a **router**: it adds one model call, it
 gives you the capability separation from reason 1, and it is the only
 pattern here whose cost is comparable to a single agent.
 

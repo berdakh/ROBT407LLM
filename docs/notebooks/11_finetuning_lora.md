@@ -286,6 +286,10 @@ if ready:
                         "gate_proj", "up_proj", "down_proj"],
     )
 
+    # Older GPUs, such as the T4 in free Colab, have no native bf16.
+    BF16 = torch.cuda.is_available() and torch.cuda.is_bf16_supported(
+        including_emulation=False)
+
     MAX_STEPS = 60 if torch.cuda.is_available() else 20
     output_dir = REPO_ROOT / "outputs" / "qwen3-budget-lora"
 
@@ -296,12 +300,13 @@ if ready:
         gradient_accumulation_steps=2,     # effective batch size 4
         learning_rate=2e-4,                # LoRA likes 1e-4 to 3e-4; much higher than full FT
         lr_scheduler_type="cosine",
-        warmup_ratio=0.1,
+        warmup_steps=0.1,                  # below 1 it is a fraction of all steps
         logging_steps=5,
         save_strategy="no",
         report_to=[],                      # no wandb prompt
         max_length=512,
-        bf16=torch.cuda.is_available(),
+        bf16=BF16,
+        fp16=torch.cuda.is_available() and not BF16,
     )
 
     trainer = SFTTrainer(
@@ -409,7 +414,7 @@ An adapter can be **merged** into the base weights to produce a standalone
 model with no inference overhead and no PEFT dependency.
 
 ```python
-merged = PeftModel.from_pretrained(backbone, adapter_dir).merge_and_unload()
+merged = PeftModel.from_pretrained(backbone, output_dir).merge_and_unload()
 merged.save_pretrained("qwen3-budget-merged")
 tokenizer.save_pretrained("qwen3-budget-merged")
 ```

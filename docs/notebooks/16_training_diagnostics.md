@@ -30,7 +30,7 @@ burn GPU hours is the ability to read that stream.
 
 This notebook is that skill, and it is deliberately **not** about Qwen. The
 diagnostics are scale-free: a curve that means "learning rate too high" on a
-70B model means the same thing on the 300-parameter network you are about to
+70B model means the same thing on the 65-parameter network you are about to
 train here. So we train something tiny, in NumPy, in seconds, and produce
 **real** curves for every failure mode rather than drawings of them.
 
@@ -130,8 +130,8 @@ misunderstood as a brake. It is not. 16.5 measures what it actually does.
 
 ## 16.2 · Something real to watch
 
-A two-layer `tanh` network on a problem no linear model can solve. Roughly
-300 parameters, hand-written backprop, no dependencies beyond NumPy. It is
+A small `tanh` network with one hidden layer, on a problem no linear model can
+solve. It has 65 parameters, hand-written backprop, no dependencies beyond NumPy. It is
 not a language model — and for this notebook that is an advantage, because
 every curve below is computed in under a second, so you can change a number
 and see the consequence immediately.
@@ -349,12 +349,12 @@ the obvious candidate for "clipping will save this".
 
 ```python
 print(f"{'clip':>6}{'final train':>13}{'final val':>11}"
-      f"{'max grad norm':>15}{'clips fired':>13}")
+      f"{'max logged norm':>17}{'clips fired':>13}")
 for clip in (None, 1.0, 0.1):
     _, hist = train(X_small, y_small, X_val, y_val, lr=30.0,
                     steps=400, every=100, clip=clip)
     print(f"{str(clip):>6}{hist[-1]['train']:>13.4f}{hist[-1]['val']:>11.4f}"
-          f"{max(h['grad_norm'] for h in hist):>15.3f}"
+          f"{max(h['grad_norm'] for h in hist):>17.3f}"
           f"{hist[-1]['clips_fired']:>13}")
 ```
 
@@ -365,15 +365,17 @@ weights happened to produce a big gradient. That is not a correction, it is an
 intermittent interruption, and interrupting one step in eight of a diverging
 run changes where it lands without making it converge.
 
-The problem was never a large gradient. Every logged norm sits below 1.0:
-this is a **sane gradient multiplied by an insane learning rate**, and no
+The problem was never a large gradient. The largest norm among all 401 steps of
+the unclipped run is about 3.3, and most are far smaller: this is a **sane gradient multiplied by an insane learning rate**, and no
 threshold on the gradient can see that.
 
-Clipping at 0.1 does rescue the run, and the column shows how — it fires on
-141 of 401 steps, capping each of those to a step of length `lr × clip` = 3
-regardless of what the gradient said. At that point it is not a safety valve
-any more; it is a step-size cap doing the learning rate's job, badly. The
-honest fix for all three rows is `lr=0.3`.
+Clipping at 0.1 *seems* to rescue the run. It fires on 141 of 401 steps,
+capping each of those to a step of length `lr × clip` = 3 regardless of what
+the gradient said, and the train loss looks excellent. But look at the
+validation column: 1.66, more than twice the chance level of 0.69. This model is
+worse than a coin that always says 50%. The clip has become a step-size cap
+doing the learning rate's job, badly. The honest fix for all three rows is
+`lr=0.3`, which reaches 0.35.
 
 > **Gradient clipping is not a fix for a bad learning rate.** If clipping
 > improves your run, check the norms: either they were genuinely spiking, or
@@ -413,7 +415,7 @@ for clip in (None, 1.0):
           f"val {before:.4f} -> {after:.4f}")
 ```
 
-A gradient norm of 24.5 where the run had been producing norms under 1.0.
+A gradient norm of 24.5 where the run had settled at norms of about 0.1.
 Unclipped, that one step raises validation loss by 0.34 — about half of
 everything the previous 50 steps earned, thrown away in a single update.
 Clipped at 1.0, the damage is 0.01, thirty times smaller.
@@ -468,12 +470,13 @@ confirmation rather than a search:
 
 | Run | Typical LR | Why |
 |---|---|---|
-| Pre-training from scratch | 1e-3 … 6e-4 | Random weights, nothing to destroy |
+| Pre-training from scratch | 1e-4 … 1e-3 | Random weights, nothing to destroy |
 | Full fine-tune | 1e-5 … 5e-5 | Pretrained weights are worth protecting |
 | **LoRA** | 1e-4 … 3e-4 | Only the adapter moves, so it can move faster |
 | **DPO / preference tuning** | 5e-7 … 5e-6 | Tiny. Preference tuning drifts easily. |
 
-DPO's rate being 100× lower than LoRA's surprises people every time. The
+Notebook 11 used 2e-4 for LoRA and notebook 15 uses 5e-6 for DPO, 40× lower,
+which surprises people every time. The
 reason is section 15.8: the objective can be satisfied by wrecking the model
 in a particular direction, so you take small steps and watch the reward
 levels.

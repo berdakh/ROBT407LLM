@@ -226,7 +226,7 @@ for q in [
 # teaches the opposite of the intended lesson.
 #
 # So for evaluation we switch to a corpus big enough for the number to mean
-# something: **the workshop's own documentation**, about 400 chunks. It is real,
+# something: **the workshop's own documentation**, more than a thousand chunks. It is real,
 # varied prose, and the result is immediately useful — you end up with a
 # searchable index of the course.
 
@@ -243,7 +243,7 @@ if docs_index_path.with_suffix(".npy").exists():
     docs_index = VectorIndex.load(docs_index_path)
     print(f"loaded cached index ({len(docs_index)} chunks)")
 else:
-    # ~400 chunks: a minute or two on CPU, seconds on a GPU.
+    # Seconds on a GPU. On a CPU this can take from a few minutes to half an hour.
     docs_index = VectorIndex(docs_chunks,
                              embedder.encode_documents([c.text for c in docs_chunks]))
     docs_index.save(docs_index_path)

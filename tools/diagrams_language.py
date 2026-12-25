@@ -18,15 +18,15 @@ from svgkit import Canvas, diagram, wrap  # noqa: E402
 def language_tax():
     c = Canvas(900, 470)
     c.title("The tax on Kazakh and Russian",
-            "Each step multiplies the one before it. Only the first is forced by the script.")
+            "Bytes are only a rough guide. The token count is what you pay for.")
 
     rows = [
         ("The same sentence", "~60 characters either way", "default",
          "no penalty yet"),
         ("UTF-8 bytes", "1 byte/char Latin · 2 bytes/char Cyrillic", "warn",
-         "2x · exact, unavoidable"),
+         "about 2x the bytes"),
         ("Tokens", "English merges into words; Cyrillic breaks into short pieces",
-         "bad", "about 1.8x Russian, 3x Kazakh · a choice, not a law"),
+         "bad", "about 1.8x Russian, 3x Kazakh · total, against English"),
     ]
     y = 92
     for label, detail, role, note in rows:
@@ -43,7 +43,7 @@ def language_tax():
            "lbl", anchor="start")
 
     for x, title, detail in (
-        (28, "Context", "a 32k window holds ~131k chars of English but only ~44k of Kazakh"),
+        (28, "Context", "a 32k window holds ~157k chars of English but only ~52k of Kazakh"),
         (320, "Cost", "3x the bill for the same content"),
         (612, "Latency", "3x the time to stream the same answer"),
     ):
@@ -58,12 +58,12 @@ def language_tax():
            "small", anchor="start")
 
     return "lang-tax.svg", c.render(
-        "Three stacked rows showing how the cost compounds: the same sentence "
+        "Three stacked rows showing how the cost grows: the same sentence "
         "is about sixty characters in either language; UTF-8 makes Cyrillic "
-        "two bytes per character, an exact and unavoidable doubling; and "
+        "two bytes per character, about double the bytes; and "
         "in tokens, Russian costs about 1.8 times as much as English and "
         "Kazakh about 3 times, because English merges into whole words while "
         "Cyrillic breaks into short pieces. "
         "The resulting token multiplier then hits context, cost and latency "
         "simultaneously."
-    ), "How the cost compounds for Cyrillic text, and what it hits."
+    ), "How the cost grows for Cyrillic text, and what it hits."

@@ -56,6 +56,16 @@ import textwrap
 
 from qwen_workshop.planning import Plan, PlanError, Task, topological_order
 
+
+def succeeded(plan: Plan) -> bool:
+    """Did the plan do its job: is there anything in it, and is every task done?
+
+    `plan.complete` answers a different question. It means "nothing is left to
+    run", so it is also true when tasks failed or the plan is empty.
+    """
+    return bool(plan.tasks) and all(t.status == "done" for t in plan.tasks)
+
+
 # %% [markdown]
 # ## 18.1 · What one-step-at-a-time cannot see
 #
@@ -79,7 +89,8 @@ from qwen_workshop.planning import Plan, PlanError, Task, topological_order
 # Row six is the subtle one. A ReAct agent stops when the model feels finished,
 # which is not the same as the task being complete, and there is nothing to
 # compare against. With a plan, "did every task reach `done`?" is a property
-# of a data structure.
+# of a data structure. (It says that the plan was carried out. It cannot say that
+# the plan fits the question: for that, somebody has to read it.)
 #
 # ### In plain terms
 #
@@ -163,7 +174,9 @@ for rows, label in [
 # properly; here the retrieval is not the lesson.
 
 # %%
-DOCS = sorted((REPO_ROOT / "docs").rglob("*.md"))
+# docs/notebooks/ holds generated copies of these notebooks, this one included.
+DOCS = [path for path in sorted((REPO_ROOT / "docs").rglob("*.md"))
+        if "notebooks" not in path.parts]
 print(f"{len(DOCS)} markdown files")
 
 
@@ -264,11 +277,14 @@ def runner(task: Task, inputs: dict[str, str]) -> str:
         hits = search_docs(query)
         if not hits:
             raise LookupError(f"nothing found for {query!r}")
-        return json.dumps(hits[:2])
+        return json.dumps({"term": query, "path": hits[0]["path"]})
 
     if task.id.startswith("r_"):
-        hits = json.loads(next(iter(inputs.values())))
-        return read_doc(hits[0]["path"], around="recall", chars=240)
+        # Read around the term that was searched for. With a fixed word here both
+        # read tasks would return the same passage, and the plan would look
+        # successful with one finding instead of two.
+        found = json.loads(next(iter(inputs.values())))
+        return read_doc(found["path"], around=found["term"], chars=240)
 
     # The final task: a real system asks the model here. We join, so the
     # output is reproducible and the plumbing is what you are looking at.
@@ -276,7 +292,7 @@ def runner(task: Task, inputs: dict[str, str]) -> str:
 
 
 plan.execute(runner, on_task=lambda t: print(f"  {t.status:<7} {t.id}"))
-print("\ncomplete:", plan.complete, "| failed:", [t.id for t in plan.failed])
+print("\nsucceeded:", succeeded(plan), "| failed:", [t.id for t in plan.failed])
 print("\nANSWER:\n" + textwrap.fill(plan.by_id["answer"].result, 76))
 
 # %% [markdown]
@@ -314,6 +330,7 @@ print(broken.render())
 print("\nfailed :", [t.id for t in broken.failed])
 print("blocked:", [t.id for t in broken.blocked])
 print("kept   :", list(broken.results()))
+print("complete:", broken.complete, "| succeeded:", succeeded(broken))
 
 # %% [markdown]
 # Three things to notice, and each is a bug if you get it wrong:
@@ -325,6 +342,10 @@ print("kept   :", list(broken.results()))
 #    debugging the wrong task.
 # 3. **The partial results survive.** Whatever happens next starts from here,
 #    not from scratch.
+#
+# And look at the last line. **`complete` is true, and the plan failed.** In this
+# library `complete` means "nothing is left to run", so check `succeeded`, not
+# `complete`, before you use a result.
 #
 # ### Replanning
 #
@@ -347,7 +368,7 @@ broken.replan_after_failure(replanner)
 print("\nafter replanning:")
 print(broken.render())
 broken.execute(runner)
-print("\ncomplete:", broken.complete, "| replans:", broken.replans)
+print("\nsucceeded:", succeeded(broken), "| replans:", broken.replans)
 
 # %% [markdown]
 # `r_rag` kept its result and was never re-run — that is the point of
@@ -373,7 +394,13 @@ except PlanError as exc:
 
 # %%
 doomed.replan_after_failure(lambda p, stuck: [])
-print("tasks remaining:", doomed.tasks, "| complete:", doomed.complete)
+print("tasks remaining:", doomed.tasks)
+print("complete:", doomed.complete, "| succeeded:", succeeded(doomed))
+
+# %% [markdown]
+# The same trap again: the failed task was removed and nothing replaced it. An
+# empty plan has no unfinished tasks, so `complete` is true for a plan that did
+# nothing at all. That is why `succeeded` also asks whether there are any tasks.
 
 # %% [markdown]
 # > **Exercise 3.** Add a `max_replans` cap to the plan–execute–replan loop and

@@ -48,8 +48,8 @@ def memory_strategies():
     c.rule(28, 360, 872, 360)
     c.text(28, 384, "Only the last row is memory in the sense people mean. The "
                     "first three are ways to fit", "small", anchor="start")
-    c.text(28, 404, "a conversation into a window - and every one of them drops "
-                    "the rule stated in turn three.", "small", anchor="start")
+    c.text(28, 404, "a conversation into a window - and the middle two "
+                    "can drop a rule stated early on.", "small", anchor="start")
 
     return "ag-memory-strategies.svg", c.render(
         "Four memory strategies as rows. Keep everything (ConversationBuffer) "
@@ -134,7 +134,7 @@ def team_patterns():
     # --- Router ---
     c.text(120, 80, "Router", "lbl")
     c.text(120, 96, "the receptionist", "small")
-    c.text(120, 112, "2 model calls", "small t-good")
+    c.text(120, 112, "3 model calls", "small t-good")
     c.box(60, 124, 120, 40, "router", role="accent")
     c.arrow(120, 168, 86, 196)
     c.arrow(120, 168, 154, 196)
@@ -145,7 +145,7 @@ def team_patterns():
     # --- Orchestrator ---
     c.text(360, 80, "Orchestrator", "lbl")
     c.text(360, 96, "the wedding planner", "small")
-    c.text(360, 112, "~3x the calls", "small t-warn")
+    c.text(360, 112, "~4x the calls", "small t-warn")
     c.box(300, 124, 120, 40, "orchestrator", role="accent")
     # Three children centred on 360: width 76, gap 8, so 238 / 322 / 406.
     for x in (238, 322, 406):
@@ -189,8 +189,8 @@ def team_patterns():
 
     return "ag-team-patterns.svg", c.render(
         "Four multi-agent patterns side by side. A router picks one specialist "
-        "and costs two model calls. An orchestrator fans out to all "
-        "specialists and synthesises, costing about three times as much. A "
+        "and costs three model calls. An orchestrator fans out to all "
+        "specialists and synthesises, costing about four times as much. A "
         "pipeline passes output from one agent to the next, losing detail at "
         "each step. A critic loop sends a draft between a writer and a critic "
         "until approved or the round cap is hit."

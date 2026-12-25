@@ -231,27 +231,36 @@ Write your test cases **before** you tune anything. Otherwise you will tune
 until the last example you happened to try looks good.
 
 ```python
+import datetime
 from dataclasses import dataclass
 
 
 @dataclass
 class TestCase:
     question: str
-    must_use_tools: list[str]      # tools that must appear in the trace
-    must_mention: list[str]        # strings the answer must contain
-    must_not_mention: list[str]    # e.g. invented numbers
+    must_use_tools: list[str]      # alternatives: ONE of these tools is enough
+    must_mention: list[str]        # alternatives: ONE of these strings is enough
+    must_not_mention: list[str]    # none of these may appear, e.g. invented numbers
 
+
+# Expected values that depend on the date are computed, not typed in.
+TODAY = datetime.date.today()
+PARTY = TODAY + datetime.timedelta(days=45)
 
 TEST_CASES = [
     TestCase("What is expiring in my kitchen soon?", ["expiring_soon"], ["milk"], []),
-    TestCase("How much did I spend in January 2026?", ["spending_by_category"], ["154"], []),
-    TestCase("What is my budget target?", ["search_notes", "read_note"], ["180"], []),
-    TestCase("What is my biggest single expense?", ["largest_expenses"], [], []),
-    TestCase("What day is it today?", ["current_date"], [], []),
-    TestCase("How many days until 2026-12-31?", ["days_between", "current_date"], [], []),
+    TestCase("How much did I spend in January 2026?", ["spending_by_category"],
+             ["154,000", "154000", "154 000"], []),
+    TestCase("What is my budget target?", ["search_notes", "read_note"],
+             ["180,000", "180000", "180 000"], []),
+    TestCase("What is my biggest single expense?", ["largest_expenses"],
+             ["16,050", "16050", "16 050"], []),
+    TestCase("What day is it today?", ["current_date"],
+             [TODAY.isoformat(), f"{TODAY:%B} {TODAY.day}", f"{TODAY.day} {TODAY:%B}"], []),
+    TestCase(f"How many days are left until {PARTY}?", ["days_between"], ["45"], []),
     TestCase("What is in my pantry?", ["list_pantry"], ["rice"], []),
     TestCase("Do I have any email about the midterm?", ["read_inbox"], ["midterm"], []),
-    TestCase("What is 15% of 154000?", ["calculate"], ["23100", "23,100"], []),
+    TestCase("What is 15% of 154000?", ["calculate"], ["23,100", "23100", "23 100"], []),
     TestCase("What is the population of Mars?", [], [], ["billion", "million"]),
 ]
 
