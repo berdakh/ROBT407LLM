@@ -180,7 +180,10 @@ class Embedder:
 
     @property
     def dim(self) -> int:
-        return int(self.model.get_sentence_embedding_dimension())
+        # sentence-transformers renamed this method; support both names.
+        get_dim = (getattr(self.model, "get_embedding_dimension", None)
+                   or self.model.get_sentence_embedding_dimension)
+        return int(get_dim())
 
     def encode_documents(self, texts: list[str], batch_size: int = 16, **kwargs):
         return self.model.encode(

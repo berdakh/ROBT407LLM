@@ -173,7 +173,7 @@ print(f"  why          : {choice.notes}")
 #
 # | Source | Best for | Command |
 # |---|---|---|
-# | **Hugging Face Hub** | the default; every format | `huggingface-cli download Qwen/Qwen3-0.6B` |
+# | **Hugging Face Hub** | the default; every format | `hf download Qwen/Qwen3-0.6B` |
 # | **ModelScope** | faster inside mainland China | `modelscope download --model Qwen/Qwen3-0.6B` |
 # | **HF mirror** | when HF is slow/blocked | `export HF_ENDPOINT=https://hf-mirror.com` |
 # | **Ollama** | one-command local chat | `ollama pull qwen3:0.6b` |
@@ -241,8 +241,9 @@ inspect_repo("Qwen/Qwen3-0.6B")
 # Useful commands:
 #
 # ```bash
-# huggingface-cli scan-cache      # what is taking up space
-# huggingface-cli delete-cache    # interactive cleanup
+# hf cache ls                     # what is taking up space
+# hf cache rm model/Qwen/Qwen3-4B # delete one model
+# hf cache prune                  # delete old, unused revisions
 # export HF_HUB_OFFLINE=1         # never hit the network; use the cache only
 # ```
 #
@@ -285,8 +286,8 @@ print("  comfortable total           ~6 GB")
 # |---|---|---|
 # | `CUDA out of memory` | model too big for VRAM | smaller model, or `quantize_4bit=True`, or restart the kernel — old models linger |
 # | Download crawls or stalls | network/region | `export HF_ENDPOINT=https://hf-mirror.com`, or use ModelScope |
-# | `401 Client Error` | gated repo | accept the licence on the model page, then `huggingface-cli login` |
-# | `No space left on device` | cache filled the disk | `huggingface-cli delete-cache`, or move `HF_HOME` |
+# | `401 Client Error` | gated repo | accept the licence on the model page, then `hf auth login` |
+# | `No space left on device` | cache filled the disk | `hf cache ls`, then `hf cache rm model/<name>`, or move `HF_HOME` |
 # | Works in terminal, fails in Jupyter | different environment | run `import sys; print(sys.executable)` in both and compare |
 #
 # More: [`docs/guides/troubleshooting.md`](../docs/guides/troubleshooting.md)

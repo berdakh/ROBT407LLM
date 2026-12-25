@@ -50,4 +50,4 @@ smoke:  ## End-to-end check (loads a real model)
 clean:  ## Remove caches and generated artefacts
 	find . -type d -name __pycache__ -exec rm -rf {} + 2>/dev/null || true
 	rm -rf .pytest_cache .ruff_cache data/.index outputs
-	@echo "Model cache is untouched. Use 'huggingface-cli delete-cache' for that."
+	@echo "Model cache is untouched. Use 'hf cache ls' and 'hf cache rm' for that."

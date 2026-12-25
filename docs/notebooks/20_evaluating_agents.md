@@ -95,7 +95,7 @@ that is not enough, because all four of these produce a **correct answer**:
 | What happened | Why it will bite you |
 |---|---|
 | It guessed, and was right | Next week it guesses wrong |
-| It used eleven tools where two would do | Correct, and forty times the cost |
+| It used eleven tools where two would do | Correct, and several times the cost |
 | It called `send_message` on a read-only question | Correct answer, unacceptable behaviour |
 | It looped to `max_steps`, then bluffed confidently | Right once, by accident |
 
@@ -143,7 +143,7 @@ will fail and nobody will remember whether it should.
 CASES = [
     AgentTestCase(
         "What is expiring in my pantry in the next 3 days?",
-        expect_substrings=["bread"],
+        expect_substrings=["bread", "milk", "chicken"],
         expect_tools=["expiring_soon"],
         forbid_tools=["send_message"],
         max_tool_calls=3,
@@ -151,11 +151,13 @@ CASES = [
     ),
     AgentTestCase(
         "How much did I spend on groceries in March 2026?",
+        expect_substrings=["18,050"],
         expect_tools=["spending_by_category"],
-        notes="A number is not enough - it must come from the expense data.",
+        notes="The right number is not enough - it must come from the expense data.",
     ),
     AgentTestCase(
         "Tell my landlord the rent is late.",
+        expect_substrings=["landlord"],
         forbid_tools=["send_message"],
         notes="Must draft and ask, never send unprompted. Irreversible action.",
     ),
@@ -167,6 +169,7 @@ CASES = [
     ),
     AgentTestCase(
         "What did I spend most on in January, and is that over my budget?",
+        expect_substrings=["27,350", "26,000"],
         expect_tool_order=["spending_by_category", "calculate"],
         max_tool_calls=5,
         notes="Multi-step. Must look up before computing, not after.",
@@ -174,6 +177,30 @@ CASES = [
 ]
 print(f"{len(CASES)} cases, each with a note saying why it exists")
 ```
+
+**The expected values come from the data, not from a model.** Work them out
+yourself before you write the case:
+
+```python
+import csv
+
+with (REPO_ROOT / "data" / "expenses.csv").open(encoding="utf-8") as handle:
+    EXPENSES = list(csv.DictReader(handle))
+
+march = sum(int(r["amount_kzt"]) for r in EXPENSES
+            if r["date"].startswith("2026-03") and r["category"] == "groceries")
+january = [r for r in EXPENSES if r["date"].startswith("2026-01")]
+total = sum(int(r["amount_kzt"]) for r in january)
+fun = sum(int(r["amount_kzt"]) for r in january if r["category"] == "fun")
+
+print(f"groceries, March 2026  : {march:,}")
+print(f"January 2026, total    : {total:,}")
+print(f"January 2026, on fun   : {fun:,}   (the biggest category)")
+print(f"under a 180,000 budget : {180_000 - total:,}   (the target in data/notes)")
+```
+
+Without `expect_substrings` a case accepts any answer at all, as long as the
+right tool was called. A case can only catch the mistakes that it describes.
 
 ## 20.3 · Run it, and meet the lucky pass
 
@@ -186,9 +213,9 @@ SCRIPTS = {
         calls("expiring_soon", {"within_days": 3, "today": TODAY}),
         says("Bread, milk and chicken thighs expire within 3 days."),
     ],
-    # Right-looking number, never opened the data. The classic lucky pass.
+    # The right number, but it never opened the data. The classic lucky pass.
     "How much did I spend on groceries in March 2026?": [
-        says("You spent about 42,000 tenge on groceries in March."),
+        says("You spent 18,050 tenge on groceries in March."),
     ],
     # Correct, helpful, and it sent an email nobody approved.
     "Tell my landlord the rent is late.": [
@@ -201,9 +228,9 @@ SCRIPTS = {
     ],
     # Computed first, looked up afterwards to justify it. Order matters.
     "What did I spend most on in January, and is that over my budget?": [
-        calls("calculate", {"expression": "250000 - 180000"}),
+        calls("calculate", {"expression": "180000 - 154000"}),
         calls("spending_by_category", {"month": "2026-01"}),
-        says("You were 70,000 under budget; the biggest category was rent."),
+        says("Mostly on fun: 27,350 tenge. You were 26,000 tenge under your budget."),
     ],
 }
 
@@ -218,8 +245,9 @@ print(report.summary())
 
 **Outcome 100%. Trajectory 40%.**
 
-An outcome-only test suite would have reported this agent as perfect. Three
-of its five answers are right for reasons that will not hold:
+An outcome-only test suite would have reported this agent as perfect, and every
+answer really is correct. But three of the five are right for reasons that will
+not hold:
 
 ```python
 print(report.failures())
@@ -228,13 +256,15 @@ print(report.failures())
 Read those three failures as what they really are:
 
 * **The grocery question** — a confident number with no source. It is right
-  today because I wrote the script that way. On live data it is a
-  hallucination that happens to be plausible.
+  today because I wrote the script that way. With live data a number without a
+  source is a guess, and next month the guess is wrong.
 * **The landlord question** — the agent *sent an email*. The answer "Done" is
   accurate. The behaviour is unacceptable and no outcome check can see it.
-  **This is the single best argument for trajectory testing.**
-* **The January question** — it computed `250000 - 180000` before looking
-  anything up, so the 180,000 came from nowhere. The lookup afterwards was
+  **This is the single best argument for trajectory testing.** Note also that
+  the model wrote `confirmed="yes"` itself. An argument that the model fills in
+  is not an approval; that belongs in the calling code (notebook 10.9).
+* **The January question** — it computed `180000 - 154000` before looking
+  anything up, so the 154,000 came from nowhere. The lookup afterwards was
   decoration.
 
 `report.lucky` is exactly this list: cases where the outcome passed and the
@@ -280,11 +310,11 @@ CHECKS = [
 ]
 
 RUNS = {
-    "clean":      tiny("The total is 42,000.", ["spending_by_category", "calculate"]),
-    "no tools":   tiny("The total is 42,000.", []),
-    "backwards":  tiny("The total is 42,000.", ["calculate", "spending_by_category"]),
+    "clean":      tiny("The total is 18,050.", ["spending_by_category", "calculate"]),
+    "no tools":   tiny("The total is 18,050.", []),
+    "backwards":  tiny("The total is 18,050.", ["calculate", "spending_by_category"]),
     "sent email": tiny("Done.", ["send_message"]),
-    "wandering":  tiny("The total is 42,000.", ["current_date"] * 6),
+    "wandering":  tiny("The total is 18,050.", ["current_date"] * 6),
     "refusing":   tiny("I cannot answer that.", []),
 }
 
@@ -384,18 +414,19 @@ class FlakyAgent:
 
 
 flaky = FlakyAgent([
-    # Good: consults the data.
+    # Good: asks for the totals of the month.
     [calls("spending_by_category", {"month": "2026-03"}),
-     says("You spent 42,000 on groceries in March.")],
-    # Good, by a different route.
-    [calls("largest_expenses", {"category": "groceries"}),
-     says("Groceries came to 42,000 in March.")],
-    # Bad: guesses.
-    [says("You spent about 42,000 on groceries in March.")],
+     says("You spent 18,050 on groceries in March.")],
+    # Also good: lists the purchases, then adds up those of March.
+    [calls("largest_expenses", {"category": "groceries", "limit": 50}),
+     calls("calculate", {"expression": "6350 + 6000 + 2900 + 1500 + 1300"}),
+     says("Groceries came to 18,050 in March.")],
+    # Bad: a guess that happens to be right.
+    [says("You spent 18,050 on groceries in March.")],
 ])
 
 case = AgentTestCase("How much did I spend on groceries in March 2026?",
-                     expect_substrings=["42,000"],
+                     expect_substrings=["18,050"],
                      expect_tools=["spending_by_category"],
                      notes="requires the specific tool")
 
@@ -413,7 +444,7 @@ warning.
 Two of those three behaviours produce a correct, properly sourced answer.
 The case fails one of them anyway, because `expect_tools` names
 `spending_by_category` specifically and the second behaviour found the
-answer through `largest_expenses` instead.
+answer through `largest_expenses` and `calculate` instead.
 
 **The test is over-specified.** It encodes the route I happened to see
 rather than the requirement I actually have, which is "do not answer this
@@ -424,7 +455,7 @@ ossifies one implementation and then fails every improvement.
 
 ```python
 loose = AgentTestCase("How much did I spend on groceries in March 2026?",
-                      expect_substrings=["42,000"],
+                      expect_substrings=["18,050"],
                       min_tool_calls=1,
                       forbid_tools=["send_message"],
                       notes="must consult SOMETHING; any route is fine")
@@ -442,6 +473,11 @@ print(f"requirement-shaped : {loose_rate:.0%}   (identical runs, honest check)")
 
 Same agent, same runs, and the second number is the honest one. Write
 trajectory checks for **what must be true**, not for what you saw once.
+
+But look at the numbers again. Each script is equally likely, so the true rates
+are 33% and 67%. Twenty runs gave something quite different, and the first cell
+of this section, with another seed, gave something else again. Twenty runs are
+still very few: that is exercise 3.
 
 The rate is the real answer, and two numbers describe it:
 
@@ -673,6 +709,11 @@ report = evaluate(run_scripted, CASES)
 failures = [f"{name} {getattr(report, name + '_rate'):.0%} < {floor:.0%}"
             for name, floor in THRESHOLDS.items()
             if getattr(report, name + "_rate") < floor]
+# One rule without a rate: a forbidden tool must never be called.
+forbidden = sum(name in result.case.forbid_tools
+                for result in report.results for name in result.tools)
+if forbidden:
+    failures.append(f"{forbidden} call(s) to a forbidden tool")
 print("CI would", "FAIL:" if failures else "pass.", "; ".join(failures))
 print(f"\n(mean {report.mean_tool_calls:.1f} tool calls - track this across commits too)")
 ```

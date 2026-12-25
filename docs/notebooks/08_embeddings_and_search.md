@@ -284,8 +284,8 @@ For bigger collections:
 
 | Scale | Use |
 |---|---|
-| < 10k chunks | NumPy, like this. Exact, zero dependencies. |
-| 10k – 1M | [FAISS](https://faiss.ai) — approximate, very fast |
+| up to about 100k chunks | NumPy, like this. Exact, zero dependencies. |
+| 100k – 1M | [FAISS](https://faiss.ai) — approximate, very fast |
 | 1M+, with filters and persistence | Qdrant, Chroma, pgvector, LanceDB |
 
 Do not reach for a vector database before you need one. A NumPy array you

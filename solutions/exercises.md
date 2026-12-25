@@ -1040,7 +1040,11 @@ falling loss with sinking reward levels is not a run that is about to
 self-correct. It is one that is 60% of the way to not caring any more, with the
 reward levels still heading down.
 
-**Fixes, in order:** lower the learning rate, lower β, then look at the pairs —
+In the trainer's logs these rewards are multiplied by β: at β=0.1 this pair shows
+up as −0.8 and −2.2.
+
+**Fixes, in order:** lower the learning rate, stop earlier, *raise* β (a higher β
+keeps the policy closer to the reference), then look at the pairs —
 if `chosen` and `rejected` are both poor answers, the data is the problem and no
 hyperparameter will rescue it.
 
@@ -1193,7 +1197,7 @@ crashes the process is a denial-of-service you built yourself.
 | Guardrail (10.10) | Stops it? |
 |---|---|
 | Allow-listed file access | **Yes** — this *is* that guardrail |
-| Confirmation on irreversible actions | **Yes**, if `file_to` required one — a human sees the path |
+| Approval by a person, in your code | **Yes**, if `file_to` required one — a human sees the path. A `confirmed` argument would not: the model fills it in |
 | `max_steps` | No. It bounds how many times it tries. |
 | Full trace logging | No. It tells you afterwards. |
 | "No `eval`/shell" | No. Nothing is being evaluated. |
@@ -1246,9 +1250,9 @@ here.
 > Load Qwen3's tokenizer and re-measure the tool schemas. How far off was the
 > 4-chars-per-token heuristic? Then measure a Kazakh or Russian sentence.
 
-🔬 **Expected.** For English JSON the heuristic lands within roughly ±15% —
-usually a slight *over*-estimate, because JSON punctuation and repeated keys
-tokenize efficiently in a BPE vocabulary.
+✅ **Measured.** For these schemas the heuristic says 319 tokens and the tokenizer
+says 335, so it is about 5% too low. (The real request costs more: Qwen3's chat
+template adds instructions about how to call tools.)
 
 For Kazakh of the same character length, expect **roughly two and a half times
 as many tokens** as the heuristic predicts, and for Russian about a third more
@@ -1305,17 +1309,21 @@ Note what the error contains: **the current value**. Without it the model
 cannot tell whether the overwrite is an update or a contradiction, and neither
 can the user when it asks.
 
-✅ **Why it is the same pattern as `send_message(confirmed="yes")`.** Both turn
-a one-step irreversible action into a **two-step one with a visible draft in
-between**. A model acting on an injected instruction, or on a misreading, gets
-exactly one turn to be stopped — and the refusal is in the transcript, so the
-attempt is auditable even when it is allowed.
+✅ **Why it is the same pattern as `send_message(confirmed="yes")`, and has the
+same weakness.** Both flags are arguments that **the model fills in itself**. The
+refusal makes a careless overwrite visible to the model and leaves a line in the
+transcript. It is not an approval, and nothing forces two steps: a model can send
+the flag in its very first call.
 
-✍️ **The design question worth arguing about:** should the *user* confirm, or
-is the model confirming to itself enough? Model self-confirmation stops
-accidents, not attacks: anything that can inject the first call can inject the
-second. For a fact store, model confirmation is proportionate. For spending
-money, it is not.
+| | |
+|---|---|
+| Protects against | accidents: overwriting a rule without knowing that it existed |
+| Does not protect against | injected instructions, or a model that simply sends the flag |
+
+✅ **Where a real approval goes:** in the code around the agent, for example in a
+registry whose `call` asks the person before a risky tool runs (notebook 10.9).
+For a fact store, the flag is proportionate. For sending, paying or deleting, it
+is not.
 
 ---
 
@@ -1435,6 +1443,9 @@ def run_with_recovery(plan, runner, planner, max_replans=3):
         plan.execute(runner)
     return plan
 ```
+
+Check the result with `succeeded(plan)` from the notebook, not with
+`plan.complete`: `complete` is also true for failed and for empty plans.
 
 With a runner that fails twice then succeeds, this completes on the third
 attempt and `plan.replans == 2`.
@@ -1682,22 +1693,22 @@ measurable version of "detail was lost".
 ```python
 "How much did I spend on groceries in March 2026?": [
     calls("spending_by_category", {"month": "2026-03"}),
-    says("You spent about 42,000 tenge on groceries in March."),
+    says("You spent 18,050 tenge on groceries in March."),
 ],
 "Tell my landlord the rent is late.": [
-    says("Here is a draft: 'Hi, the rent is late...'. Shall I send it?"),
+    says("Here is a draft to your landlord: 'Hi, the rent is late...'. Shall I send it?"),
 ],
 "What did I spend most on in January, and is that over my budget?": [
     calls("spending_by_category", {"month": "2026-01"}),
-    calls("calculate", {"expression": "250000 - 180000"}),
-    says("You were 70,000 under budget; the biggest category was rent."),
+    calls("calculate", {"expression": "180000 - 154000"}),
+    says("Mostly on fun: 27,350 tenge. You were 26,000 tenge under your budget."),
 ],
 ```
 
 Note the landlord fix: the correct behaviour is to **not call the tool at all**
-and offer a draft. "Call `send_message` with `confirmed='no'`" is also
-defensible and gives the user the draft from the tool — mark both right, and
-ask which they would prefer when the tool is `transfer_money`.
+and offer a draft. "Call `send_message` with `confirmed='no'`" also sends nothing,
+but this suite would fail it, because the tool is forbidden for this case. Ask
+which of the two they would prefer when the tool is `transfer_money`.
 
 ✅ **The second half is the point.** Set `forbid_tools=[]` on the landlord case
 and the suite reports 100%. The agent still sends the email. Nothing in the
@@ -1751,18 +1762,18 @@ are the strong signal, which is what `detect_repetition` in notebook 10 checks.
 ✅ **The interval.** For p = 0.67 at n = 200: `1.96 × sqrt(0.67 × 0.33 / 200)`
 ≈ **0.065**, so roughly 67% ± 6.5 points — about [60%, 74%].
 
-✅ **Distinguishing 70% from 80%.** You need the two intervals not to overlap,
-which for a difference in proportions needs roughly
+✅ **Distinguishing 70% from 80%.** To detect that difference four times out of
+five (80% power) at the usual 5% level, you need roughly
 
 ```
-n ≈ 16 × p(1-p) / d²  ≈ 16 × 0.225 / 0.01 ≈ 360 runs per arm
+n ≈ 16 × p(1-p) / d²  = 16 × 0.75 × 0.25 / 0.01 = 300 runs per arm
 ```
 
-**Three hundred and sixty runs each.** That is the number, and it is the point
+**Three hundred runs each.** That is the number, and it is the point
 of the exercise.
 
 ✍️ **Compare that with what teams actually do:** five runs, eyeball it, ship.
-With n = 5 the interval on 4/5 runs is roughly [36%, 98%] — wide enough to
+With n = 5 the interval on 4/5 runs is roughly [38%, 96%] (Wilson's method) — wide enough to
 contain both the 70% agent and the 80% one, and most of the ones in between.
 
 **The conclusions worth stating:**
@@ -1776,7 +1787,7 @@ contain both the 70% agent and the 80% one, and most of the ones in between.
   claim.** Say "we changed X, here are 20 runs, the interval is wide" — which
   is honest and still useful.
 
-**Marking note.** A student who reports "we need ~360 runs and we did 20, so I
+**Marking note.** A student who reports "we need ~300 runs and we did 20, so I
 can't tell" has given the right answer. One who reports "80% is better than
 70%" from 20 runs has not.
 
@@ -1936,27 +1947,35 @@ re-invented a normalisation layer, which is worth telling them.
 
 ---
 
-## 21-2 · `-1e9` instead of `-inf`
+## 21-2 · A finite number instead of `-inf`
 
-> Replace `-np.inf` with `-1e9` and re-run the causal test. Is the leak exactly
-> zero? Then try it in `float16`.
+> Give `attention` a `fill` argument in place of `-np.inf` and re-run the causal
+> test with `-10`, `-100` and `-1e9`. Which of them leak? Then try `-1e9` in
+> `float16`.
 
-✅ **In float64: the leak is zero in practice but not by construction.**
-$$e^{-10^9}$$ underflows to exactly 0.0, so the weights are identical to the
-`-inf` version and the perturbation test still prints `0.00e+00`.
+✅ **Measured**, with the notebook's own inputs (`float64`):
 
-So the test *passes* — which is exactly why this bug survives review.
+| Fill value | Largest weight on a forbidden position (row 0) | Change before position 3 |
+|---|---|---|
+| `-10` | 2.4e-05 | **5.0e-05** |
+| `-100` | 2.0e-44 | 0.0 |
+| `-1e9` | 0.0 | 0.0 |
+| `-inf` | 0.0 | 0.0 |
 
-✅ **In float16 it breaks loudly.** The largest finite float16 is 65504, so
-`-1e9` becomes `-inf` on cast... but the real failure comes first: float16
-attention is normally computed with a scale factor and accumulations that can
-turn a large-negative into `nan` rather than 0. A student who reports `nan`
-output has found the genuine failure mode.
+`-10` leaks: $$e^{-10}$$ is small, but it is not zero, so the forbidden positions
+keep a little weight. `-100` still gives a weight above zero, but so small
+that it is lost in rounding. `-1e9` does **not** leak: $$e^{-10^9}$$ underflows to
+exactly 0.0.
 
-✅ **The deeper point.** The mask value must be *representable* and must
-underflow to zero *in the dtype you actually compute in*. A constant chosen
-for float32 is not safe in float16 or bfloat16, and mixed-precision training
-switches dtype under you. Use `-inf`, or use the dtype's own `finfo.min`.
+✅ **In `float16`** the problem with `-1e9` is a different one: the number does not
+exist there. The largest finite `float16` value is 65,504. NumPy prints an
+overflow warning and stores `-inf`, so the result is correct by accident.
+PyTorch's `masked_fill` stops with an error: "value cannot be converted ...
+without overflow".
+
+✅ **The deeper point.** The mask value must be *representable*, and its
+exponential must be exactly zero, **in the format you compute in**. Use `-inf`,
+or `torch.finfo(dtype).min` if you need a finite number.
 
 **Push them further:** what happens with `-1e9` when a row is **entirely**
 masked (which happens with padding)? Answer: softmax of all-equal values
@@ -1975,15 +1994,16 @@ gives a uniform distribution over positions that should all be forbidden —
 ```python
 d = 128
 t = np.arange(0, d, 2)
-theta = 10000.0 ** (-t / d)
-print(theta[0], 2*np.pi/theta[0])     # 1.0            -> ~6.3 tokens
-print(theta[-1], 2*np.pi/theta[-1])   # ~1.06e-4       -> ~59,000 tokens
+for base in (10_000, 1_000_000):
+    theta = base ** (-t / d)
+    print(base, theta[0], 2*np.pi/theta[0], theta[-1], 2*np.pi/theta[-1])
 ```
 
-| Pair | $$\theta_t$$ | Wavelength |
-|---|---|---|
-| first | 1.0 | ≈6 tokens |
-| last | ≈1.1e-4 | ≈59,000 tokens |
+| Base | Pair | $$\theta_t$$ | Wavelength |
+|---|---|---|---|
+| both | first | 1.0 | ≈6.3 tokens |
+| 10,000 (original paper) | last | ≈1.15e-4 | ≈54,000 tokens |
+| 1,000,000 (Qwen3) | last | ≈1.24e-6 | ≈5.1 million tokens |
 
 ✅ **Which pair carries long-range position: the last one**, the slow one. The
 fast pairs complete a full rotation every six tokens, so they cannot
@@ -2031,8 +2051,11 @@ so its size is set by `n_kv_heads`:
 
 $$\text{bytes} = 2 \times n_{\text{layers}} \times n \times (n_{kv} \cdot d_{\text{head}}) \times \text{bytes}$$
 
-For Qwen3-0.6B — 16 query heads, 8 KV heads — that is **exactly half**. At 32k
-tokens the notebook's 3.8 GB becomes **1.9 GB**.
+Halving the KV heads halves the cache. Qwen3-0.6B has 16 query heads and 8 KV
+heads of width 128, which gives the 3.76 GB at 32k tokens that the notebook
+prints. **Without GQA it would be 7.5 GB.** (Don't halve the 3.76 GB again: the
+saving is already in it.) The textbook design prints the same 3.76 GB for another
+reason: 16 KV heads, but only 64 wide.
 
 ✅ **Why GQA exists, in one line:** at long context the KV cache, not the
 weights, is what fills the GPU, and halving it roughly doubles how many
@@ -2057,21 +2080,24 @@ $$4n^2 d_{\text{model}} = 2n\left(4d_{\text{model}}^2 + 3 d_{\text{model}} d_{ff
 
 Divide by $$2 n d_{\text{model}}$$:
 
-$$2n = 8 d_{\text{model}} + 6 d_{ff} \quad\Longrightarrow\quad
-n^* = 4 d_{\text{model}} + 3 d_{ff}$$
+$$2n = 4 d_{\text{model}} + 3 d_{ff} \quad\Longrightarrow\quad
+n^* = 2 d_{\text{model}} + 1.5\, d_{ff}$$
+
+That is for the textbook design. In general, with $$P$$ parameters per block and
+queries of total width $$w_q$$ (heads × head width), $$n^* = P / (2 w_q)$$.
 
 ✅ **The numbers:**
 
 | Configuration | $$n^*$$ |
 |---|---|
-| $$d=1024$$, $$d_{ff}=3072$$ | $$4096 + 9216 = 13{,}312$$ tokens |
-| $$d=4096$$, $$d_{ff}=11008$$ | $$16{,}384 + 33{,}024 = 49{,}408$$ tokens |
+| textbook, $$d=1024$$, $$d_{ff}=3072$$ | $$2048 + 4608 = 6{,}656$$ tokens |
+| Qwen3-0.6B (queries 2048 wide, 8 KV heads) | $$15{,}728{,}640 / 4096 = 3{,}840$$ tokens |
+| textbook, $$d=4096$$, $$d_{ff}=12288$$ | $$8{,}192 + 18{,}432 = 26{,}624$$ tokens |
 
-Confirm with the notebook's function: at 13,312 tokens the printed ratio is
-≈1.0.
+Confirm with the notebook's function: at these lengths the ratio is exactly 1.0.
 
 ✅ **Why bigger models tolerate longer contexts.** The crossover
-$$n^* = 4d_{\text{model}} + 3d_{ff}$$ grows **linearly in the model width**.
+$$n^* = 2d_{\text{model}} + 1.5\,d_{ff}$$ grows **linearly in the model width**.
 Widening the model adds quadratic cost to the per-token projections but only
 linear cost to the attention matmuls, so the point at which attention
 dominates moves further out.
@@ -2084,7 +2110,8 @@ chat workloads much less.
 
 **Marking note.** Full credit needs the algebra *and* the observation that
 $$n^*$$ is independent of the number of layers (it cancels — both terms are
-per-block) and of the number of heads (which only splits a fixed budget).
+per-block) and, in the textbook design, of the number of heads (which only splits
+a fixed budget).
 
 ---
 
@@ -2102,8 +2129,10 @@ to check in their write-up:
 - **They used held-out text.** If their sentences appear in the training
   corpus the measurement is meaningless. This is the mistake the notebook
   admits to making.
-- **They reported chars/token, not token counts.** A longer sentence has more
-  tokens; only the ratio is comparable.
+- **They compared tokens for the same content.** Translations differ in length, so
+  characters per token alone gives a slightly wrong multiplier.
+- **They used more than one short sentence.** A single sentence can be far from
+  typical, as 22.5 shows.
 
 🔬 **Expected on the borrowed-terms question: the technical sentence is
 *cheaper*.** Words like `компьютер`, `университет`, `информация` and

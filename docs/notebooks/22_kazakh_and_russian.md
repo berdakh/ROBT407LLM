@@ -37,7 +37,8 @@ By the end you will be able to:
 
 1. measure the tokenizer penalty for your own text rather than quoting it;
 2. explain *why* it happens — and prove it by building a tokenizer yourself;
-3. show that a **bigger vocabulary makes the gap worse**, not better;
+3. show that a **bigger vocabulary**, trained on the same uneven data, makes the
+   gap worse, not better;
 4. convert the penalty into context, money and latency;
 5. build a small Kazakh evaluation set so quality claims are yours, not mine;
 6. decide between prompting, RAG, pivoting and fine-tuning for a
@@ -84,20 +85,19 @@ jargon, so nothing here depends on specialist vocabulary.
 SAMPLES = {
     "English": "The weather forecast promises unusually warm temperatures tomorrow",
     "Russian": "Прогноз погоды обещает необычно тёплую температуру завтра",
-    "Kazakh": "Ауа райы болжамы ертеңге әдеттен тыс жылы температура уәде етеді",
+    "Kazakh": "Ауа райы болжамы бойынша ертең әдеттегіден жылы болады",
 }
 for language, text in SAMPLES.items():
     print(f"{language:<8} {len(text):>3} characters   {text}")
 ```
 
-## 22.2 · The floor: UTF-8 bytes
+## 22.2 · A rough guide: UTF-8 bytes
 
 Before any tokenizer is involved, there is a cost built into the encoding
 itself. ASCII letters are one byte. Cyrillic — Russian and Kazakh alike —
 is **two**.
 
-This is exact arithmetic, not an estimate, and it is the floor under
-everything that follows.
+This is exact arithmetic, not an estimate. Keep it as a rough guide.
 
 ```python
 print(f"{'language':<9}{'chars':>7}{'bytes':>7}{'bytes/char':>12}")
@@ -108,12 +108,13 @@ for language, text in SAMPLES.items():
 ```
 
 Kazakh has a few letters Russian does not — **ә ғ қ ң ө ұ ү һ і** — and they
-are still two bytes each in UTF-8, so the floor is the same for both.
+are still two bytes each in UTF-8, so in bytes the two languages cost the same.
 
-A byte is not a token, so this does not *directly* set your bill. But it
-tells you the information is there in the text, and that any tokenizer
-charging you far more than this is charging you for its own design choices
-rather than for your content.
+A byte is not a token, so this does not set your bill. A good tokenizer joins
+many bytes into one token, so the token cost can be *lower* than the byte cost
+suggests. That is what happens with Russian: twice the bytes, but only about
+1.8 times the tokens. For Kazakh it is about 3 times. Bytes cannot explain that
+difference. The training data of the tokenizer can.
 
 ## 22.3 · Why tokenizers do worse — built, not asserted
 
@@ -256,7 +257,8 @@ algorithm optimising for the data it was given.
 
 ## 22.4 · The part that should change how you think
 
-The obvious fix is "use a bigger vocabulary". Let's test it.
+The obvious fix is "use a bigger vocabulary". Let's test it, on the same
+training data.
 
 ```python
 print(f"{'merges':>8}{'English':>10}{'Russian':>10}{'Kazakh':>10}{'RU cost':>10}{'KK cost':>10}")
@@ -271,14 +273,15 @@ for budget in (500, 1000, 2000, 4000):
 
 **A bigger vocabulary makes the gap worse.** English improves steadily —
 2.0 to 3.5 characters per token — while Russian and Kazakh barely move off
-1.0. The multiplier grows from 2.0x to 3.2x.
+1.0. The multiplier grows from about 2x to 3.2x.
 
 This is the opposite of what most people assume, and it follows directly
 from the mechanism: extra merges go to whatever is frequent, and what is
-frequent is English. **Scaling the vocabulary scales the advantage.**
+frequent is English. **On the same data, scaling the vocabulary scales the
+advantage.**
 
-The real fix is not a bigger vocabulary; it is a corpus where your language
-is not a rounding error.
+So the real fix is not a bigger vocabulary alone; it is a corpus where your
+language is not a rounding error. 22.5 shows what that does for Russian.
 
 > **Exercise 1.** Replace `SAMPLES` with three sentences of your own —
 > ideally a real paragraph from something you are building — and re-run
@@ -316,12 +319,12 @@ try:
 
     tokenizer = AutoTokenizer.from_pretrained("Qwen/Qwen3-0.6B")
     print(f"{'language':<9}{'chars':>7}{'tokens':>8}{'chars/token':>13}{'cost':>8}")
-    results = {}
+    n_english = len(tokenizer.encode(SAMPLES["English"]))
     for language, text in SAMPLES.items():
         n_tokens = len(tokenizer.encode(text))
-        results[language] = len(text) / n_tokens
-        print(f"{language:<9}{len(text):>7}{n_tokens:>8}{results[language]:>13.2f}"
-              f"{results['English'] / results[language]:>7.1f}x")
+        # The cost: tokens for the same content, not characters per token.
+        print(f"{language:<9}{len(text):>7}{n_tokens:>8}{len(text) / n_tokens:>13.2f}"
+              f"{n_tokens / n_english:>7.1f}x")
 
     print("\nhow Qwen3 splits one Kazakh word:")
     word = "температура"
@@ -339,41 +342,56 @@ except ImportError:
 > dataset. Your own text will give somewhat different numbers. Notebook 01 runs the same
 > measurement across more languages.
 
-🔬 **What to expect:** a multiplier of about **1.8x for Russian** and
-**3x for Kazakh** against English. Eight passages in ten fell between 1.5x
-and 2.1x for Russian, and between 2.5x and 3.6x for Kazakh. Russian does much
-better than in our toy BPE, because Qwen3's 151,936-token vocabulary is
-genuinely multilingual and does contain Cyrillic merges. Kazakh gains far
-less from it. **Write your number down**; the rest
-of this notebook uses it.
+**Be careful with what that cell printed.** One short sentence is a bad sample.
+The English sentence is made of common words that are a single token each, which
+makes the gap look larger than it usually is. On the large sample we
+got:
 
-<img src="https://raw.githubusercontent.com/berdakh/ROBT407LLM/master/docs/assets/diagrams/lang-tax.svg" alt="How the cost compounds for Cyrillic text: the same sentence, then two bytes per character in UTF-8, then about 1.8 times (Russian) or 3 times (Kazakh) the tokens, hitting context, cost and latency at once" width="100%">
+| Language | Characters per token | Tokens for the same content |
+|---|---|---|
+| English | 4.8 | 1 |
+| Russian | 3.0 | about **1.8x** |
+| Kazakh | 1.6 | about **3x** |
+
+Eight passages in ten fell between 1.5x and 2.1x for Russian, and between 2.5x
+and 3.6x for Kazakh. Russian does much better than in our toy BPE, because the
+training data of Qwen3's tokenizer contained a lot of Russian. Kazakh gains far
+less. **Measure a long, typical text of your own and write that number down**; the
+rest of this notebook uses 1.8x and 3x.
+
+<img src="https://raw.githubusercontent.com/berdakh/ROBT407LLM/master/docs/assets/diagrams/lang-tax.svg" alt="How the cost grows for Cyrillic text: the same sentence, then two bytes per character in UTF-8, then about 1.8 times (Russian) or 3 times (Kazakh) the tokens, hitting context, cost and latency at once" width="100%">
 
 ## 22.6 · What the tax actually costs you
 
 Turn the multiplier into the three things you care about.
 
 ```python
-def language_budget(multiplier: float, window: int = 32_768,
+ENGLISH_CHARS_PER_TOKEN = 4.8
+
+
+def language_budget(multiplier: float, chars_per_token: float, window: int = 32_768,
                     price_per_million: float = 0.50) -> dict:
-    """Translate a token multiplier into context, money and latency."""
+    """Translate the measurements into context, money and latency."""
     return {
-        "effective window (chars)": int(window * 4 / multiplier),
-        "cost per 1M chars": round(multiplier * price_per_million * 1e6 / 4 / 1e6, 2),
-        "relative latency": round(multiplier, 2),
+        "chars in a 32k window": round(window * chars_per_token),
+        "cost of 1M English chars": round(
+            multiplier * price_per_million / ENGLISH_CHARS_PER_TOKEN, 2),
+        "relative latency": multiplier,
     }
 
 
-print(f"{'':<22}{'English':>12}{'Kazakh (2x)':>14}{'Kazakh (3x)':>14}")
-rows = {name: language_budget(m) for name, m in
-        (("English", 1.0), ("Kazakh (2x)", 2.0), ("Kazakh (3x)", 3.0))}
+# (tokens for the same content, characters per token), from 22.5
+MEASURED = {"English": (1.0, 4.8), "Russian": (1.8, 3.0), "Kazakh": (3.0, 1.6)}
+rows = {name: language_budget(*numbers) for name, numbers in MEASURED.items()}
+
+print(f"{'':<26}" + "".join(f"{name:>12}" for name in rows))
 for metric in rows["English"]:
-    print(f"{metric:<22}{rows['English'][metric]:>12,}"
-          f"{rows['Kazakh (2x)'][metric]:>14,}{rows['Kazakh (3x)'][metric]:>14,}")
+    print(f"{metric:<26}" + "".join(f"{rows[name][metric]:>12,}" for name in rows))
+print("\nThe cost row is for the same content in each language, at $0.50 per 1M tokens.")
 ```
 
 Read the first row carefully. A 32k-token context window holds roughly
-**131,000 characters of English** and about **44,000 of Kazakh** at 3x. Your
+**157,000 characters of English** and about **52,000 of Kazakh**. Your
 Kazakh users get *a third of the document*, silently, with no error message.
 
 The three consequences, in the order they will bite you:
@@ -459,10 +477,15 @@ for label, text in [
 
 Russian and Kazakh are both ~1.0 Cyrillic, so "is it Cyrillic?" does **not**
 distinguish them. The **Kazakh-specific letters** column does: ә ғ қ ң ө ұ ү
-һ і appear in almost any real Kazakh sentence and never in Russian.
+һ і appear in almost any longer Kazakh text and never in Russian.
 
 That is a cheap, dependency-free language check you can assert on, and it is
 the kind of thing an English-language tutorial will never tell you to build.
+
+It has two limits. A **short** Kazakh sentence can contain none of the nine
+letters («Ауа райы жылы болады» is one), so ask for answers of at least one full
+sentence. And related languages, such as Kyrgyz and Tatar, use some of the same
+letters.
 
 > **Exercise 4.** Write ten test cases from the probe list above, run them
 > against `qwen3:0.6b` and `qwen3:8b`, and score them yourself. Use
@@ -473,22 +496,23 @@ the kind of thing an English-language tutorial will never tell you to build.
 
 ## 22.8 · RAG in Kazakh
 
-Retrieval degrades for a lower-resource language in two compounding ways,
+Retrieval degrades for a lower-resource language in two ways,
 and neither is obvious from the English tutorials.
 
-**1. Chunks hold less.** If you chunk by tokens, a Kazakh chunk contains
-roughly a third of the content of an English one. Your retrieved context is
-therefore a third as informative at the same `k`.
+**1. The same content costs three times the tokens.** If you chunk by tokens, a
+Kazakh chunk contains roughly a third of the content of an English one. If you
+chunk by characters, it holds the same content, but the same `k` chunks fill
+three times as much of the window.
 
 **2. Embeddings are weaker.** Embedding models are trained on the same
 skewed corpora. Semantic similarity in Kazakh is measurably noisier than in
-English, so recall@k drops — on top of the chunks already holding less.
+English, so expect a lower recall@k on top of that. Measure it on your documents.
 
 Four mitigations, in the order I would try them:
 
 | Approach | Why it helps | What it costs |
 |---|---|---|
-| **Chunk by characters, not tokens** | restores chunk content parity | nothing — do this today |
+| **Chunk by characters, not tokens** | restores chunk content parity | three times the tokens per chunk, so fewer chunks fit in the prompt |
 | **Raise `k`** | compensates for weaker ranking | more context consumed, which you can least afford |
 | **Hybrid search** (notebook 08) | BM25 is script-agnostic and strong on names and terms | a little code |
 | **Translate the query** (pivot) | search an English index with a translated query | a translation call, and errors it introduces |
@@ -536,7 +560,9 @@ the licence on each — notebook 12's capstone and the
 
 1. **Measure your own multiplier** with the real tokenizer (22.5). One
    number, five minutes, and every budget decision downstream depends on it.
-2. **Chunk by characters, not tokens**, in any RAG system serving Kazakh.
+2. **Chunk by characters, not tokens**, in any RAG system serving Kazakh, and
+   count the tokens of the finished prompt. (`load_corpus` in notebook 09 already
+   cuts by characters.)
 3. **Add a script check** to your tests so code-switching cannot pass
    silently (22.7).
 4. **Assume a third of the context budget** for Kazakh users until you have
@@ -546,15 +572,16 @@ the licence on each — notebook 12's capstone and the
 
 ## Checkpoint
 
-1. How many bytes does a Cyrillic character take in UTF-8, and why is that
-   only a floor rather than the whole story?
+1. How many bytes does a Cyrillic character take in UTF-8, and why does that
+   not tell you the number of tokens?
 2. Why does a tokenizer trained on English-dominant data split Kazakh into
    single letters?
-3. Does a **bigger** vocabulary narrow or widen the gap? Why?
+3. Does a **bigger** vocabulary, trained on the same data, narrow or widen the
+   gap? Why?
 4. Give the three practical costs of a 3x token multiplier.
 5. Why does checking "is the answer Cyrillic?" fail to detect
    Russian/Kazakh code-switching, and what works instead?
-6. Name the two compounding reasons RAG degrades in Kazakh.
+6. Name the two reasons RAG degrades in Kazakh.
 7. Will fine-tuning with LoRA reduce your token costs? Why not?
 8. What is the root cause underneath all of this?
 

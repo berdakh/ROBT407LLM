@@ -109,7 +109,7 @@ vllm serve Qwen/Qwen3-0.6B --max-model-len 8192 --port 8000
 ### Option C — llama.cpp
 
 ```bash
-llama-server -hf Qwen/Qwen3-0.6B-GGUF:Q4_K_M -c 8192 --port 8080 --jinja
+llama-server -hf Qwen/Qwen3-0.6B-GGUF:Q8_0 -c 8192 --port 8080 --jinja
 ```
 
 Then re-run the cell above until one says `RUNNING`.
@@ -208,8 +208,9 @@ it with `stream_options={"include_usage": True}` if your server supports it.
 ## 6.4 · Thinking mode over the API
 
 Each server exposes Qwen3's thinking switch differently — an annoying but
-real portability wrinkle. Our helper sets both known forms and lets the
-server ignore the one it does not recognise.
+real portability wrinkle. vLLM and llama.cpp read
+`chat_template_kwargs={"enable_thinking": False}`. Ollama's OpenAI-compatible API
+reads `reasoning_effort="none"`. Our helper `complete()` sends the right one.
 
 ```python
 from qwen_workshop.client import complete
@@ -222,7 +223,9 @@ for thinking in (False, True):
     )
     content = result.choices[0].message.content or ""
     # Some servers split reasoning into a separate field instead of <think> tags.
-    reasoning = getattr(result.choices[0].message, "reasoning_content", None)
+    message = result.choices[0].message
+    reasoning = (getattr(message, "reasoning_content", None)
+                 or getattr(message, "reasoning", None))
     print(f"--- enable_thinking={thinking} ---")
     if reasoning:
         print(f"[reasoning: {len(reasoning.split())} words, in a separate field]")

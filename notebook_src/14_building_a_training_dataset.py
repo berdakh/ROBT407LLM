@@ -118,9 +118,15 @@ print(json.dumps(demo, indent=2)[:400], "...")
 # | **Completion-only** | assistant tokens | how to *respond* | almost always |
 # | **Full sequence** | everything | the whole distribution, including how users write | the prompts are themselves in-domain and scarce |
 #
-# `trl`'s `SFTTrainer` can do either. Getting this wrong rarely crashes — it
-# just makes training mysteriously less effective, because a chunk of your
-# gradient is spent teaching the model to generate *questions*.
+# `trl`'s `SFTTrainer` can do either, so know what yours does. In `trl` 1.14.1
+# (the version in `requirements-lock.txt`), rows with a `messages` list, like
+# ours, are trained on the **full sequence** unless you set
+# `assistant_only_loss=True` in `SFTConfig`. Rows with the fields `prompt` and
+# `completion` are masked without being told.
+#
+# Getting this wrong rarely crashes — it just makes training mysteriously less
+# effective, because a chunk of your gradient is spent teaching the model to
+# generate *questions*.
 
 # %%
 def show_masking(messages: list[dict]) -> None:
@@ -232,6 +238,7 @@ print(f"{len(dataset)} examples")
 def validate(rows: list[dict], max_chars: int = 4000) -> dict:
     """Structural checks on a dataset. Returns problems grouped by kind."""
     problems: dict[str, list] = {}
+    with_system = 0
 
     def flag(kind: str, index: int, detail: str = "") -> None:
         problems.setdefault(kind, []).append(f"row {index}{': ' + detail if detail else ''}")
@@ -261,15 +268,21 @@ def validate(rows: list[dict], max_chars: int = 4000) -> dict:
             elif len(content) > max_chars:
                 flag("very long", i, f"{m['role']} is {len(content)} chars")
 
-        # A system prompt on some rows and not others teaches the model that
-        # the system prompt is optional, which is rarely what you want.
+        with_system += "system" in roles
         if roles.count("system") > 1:
             flag("multiple system messages", i)
+
+    # This check is about the whole set, not one row. A system prompt on some
+    # rows and not others teaches the model that the system prompt is optional,
+    # which is rarely what you want.
+    if 0 < with_system < len(rows):
+        problems["system prompt on only some rows"] = [
+            f"{with_system} of {len(rows)} rows have one"]
 
     return problems
 
 
-# Plant three deliberate bugs so the checks have something to find.
+# Three broken rows with four problems, so the checks have something to find.
 broken = list(dataset)
 broken.append({"messages": [{"role": "user", "content": "unanswered question"}]})
 broken.append({"messages": [{"role": "system", "content": SYSTEM},
@@ -283,7 +296,7 @@ broken.append({"messages": [{"role": "system", "content": SYSTEM},
 found = validate(broken)
 print("problems found:\n")
 for kind, rows in found.items():
-    print(f"  {kind:<32}{len(rows)}  ({rows[0]})")
+    print(f"  {kind:<34}{len(rows)}  ({rows[0]})")
 
 print("\nclean dataset:", validate(dataset) or "no problems")
 
@@ -310,9 +323,12 @@ def normalised_question(row: dict) -> str:
     which an exact hash does not.
     """
     user = next(m["content"] for m in row["messages"] if m["role"] == "user")
-    words = re.findall(r"[a-z0-9]+", user.lower())
+    # \w+ and not [a-z0-9]+, which would delete every Kazakh or Russian word
+    # and make all questions in those languages look like duplicates.
+    words = re.findall(r"\w+", user.lower())
     stop = {"what", "is", "a", "an", "the", "does", "do", "how", "why", "in", "of", "to"}
-    return " ".join(sorted(w for w in words if w not in stop))
+    content_words = [w for w in words if w not in stop]
+    return " ".join(sorted(content_words or words))
 
 
 def deduplicate(rows: list[dict]) -> tuple[list[dict], dict]:
@@ -336,8 +352,9 @@ def deduplicate(rows: list[dict]) -> tuple[list[dict], dict]:
 # Add duplicates of both kinds.
 with_dupes = list(dataset)
 with_dupes.append(dataset[0])                                    # exact
-with_dupes.append(example("what is a token", RAW_EXAMPLES[0][1]))  # near
-with_dupes.append(example("What IS a token?!", "A different answer entirely."))  # near
+temperature_answer = next(a for q, a in RAW_EXAMPLES if q == "What does temperature do?")
+with_dupes.append(example("what does temperature do", temperature_answer))      # near
+with_dupes.append(example("What DOES temperature do?!", "It heats the GPU."))   # near
 
 clean, stats = deduplicate(with_dupes)
 print(f"in  : {len(with_dupes)}")
@@ -347,9 +364,10 @@ print(f"dropped: {stats}")
 # %% [markdown]
 # {: .warning }
 # The third duplicate had a **different answer**. Contradictory examples are
-# worse than redundant ones: the model learns that the same question has two
-# answers, and produces an average of them. Near-duplicate detection catches
-# this; exact hashing does not.
+# worse than redundant ones: the model learns that both answers are possible, and
+# can give you either. Near-duplicate detection catches this; exact hashing does
+# not. When two answers differ, look at both before you drop one: this function
+# keeps the first, which is not always the right one.
 
 # %% [markdown]
 # ## 14.6 · Splitting without leaking
@@ -469,7 +487,8 @@ print(f"\nround trip ok: {first['messages'][1]['content'][:60]}...")
 # ## Checkpoint
 #
 # 1. What shape does a fine-tuning example take, and why `.jsonl`?
-# 2. What is loss masking, and which scheme is the usual default?
+# 2. What is loss masking, which scheme do you usually want, and what does your
+#    trainer do if you do not tell it?
 # 3. Why are near-duplicates worse than exact duplicates?
 # 4. Why must you deduplicate *before* splitting?
 # 5. Name three distributional problems you would look for before training.

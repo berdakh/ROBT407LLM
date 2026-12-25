@@ -245,30 +245,26 @@ The previous techniques *ask* for valid JSON. Constrained decoding makes
 invalid JSON **impossible**: at each step the sampler masks out every token
 that could not continue a valid document under your schema.
 
-| Server | How |
-|---|---|
-| Ollama | `format=<json schema>` in the native API, or `response_format` |
-| vLLM | `extra_body={"guided_json": schema}` |
-| llama.cpp | `--grammar-file` or `json_schema` in the request |
-| transformers | the `outlines` or `xgrammar` libraries |
+Ollama, vLLM and llama.cpp all accept the same standard argument,
+`response_format`. Without a server, the `outlines` and `xgrammar` libraries do
+the same job inside `transformers`.
 
-With this, retries become unnecessary — the output is valid by construction.
+This guarantees the **shape** of the answer, not the **truth** of it, and the
+output can still be cut off by `max_tokens`. Keep the Pydantic check.
 
 ```python
-schema = Expense.model_json_schema()
+response_format = {
+    "type": "json_schema",
+    "json_schema": {"name": "expense", "schema": Expense.model_json_schema()},
+}
 
 try:
-    constrained = client.chat.completions.create(
-        model=backend.model,
-        messages=[{"role": "user", "content":
-                   "Extract the expense: 'Galmart, 2026-03-11, 7350 KZT, weekly shop'"}],
-        temperature=0.0,
-        max_tokens=300,
-        extra_body={
-            "format": schema,                 # Ollama
-            "guided_json": schema,            # vLLM
-            "chat_template_kwargs": {"enable_thinking": False},
-        },
+    constrained = complete(
+        client, backend,
+        [{"role": "user", "content":
+          "Extract the expense as JSON: 'Galmart, 2026-03-11, 7350 KZT, weekly shop'"}],
+        temperature=0.0, max_tokens=300, enable_thinking=False,
+        response_format=response_format,
     )
     content = constrained.choices[0].message.content
     print("raw:", content)
@@ -448,26 +444,72 @@ WORDS = [("strawberry", "r", 3), ("bookkeeper", "e", 3), ("Mississippi", "s", 4)
          ("committee", "t", 2), ("possession", "s", 4)]
 
 
+def counting_question(word: str, letter: str) -> str:
+    return (f"How many times does the letter '{letter}' appear in '{word}'? "
+            "Reply with only the number.")
+
+
 def ask_directly(word: str, letter: str) -> str:
     reply = complete(client, backend,
-                     [{"role": "user", "content":
-                       f"How many '{letter}' are in '{word}'? Reply with only the number."}],
+                     [{"role": "user", "content": counting_question(word, letter)}],
                      temperature=0.0, max_tokens=30, enable_thinking=False)
     return (reply.choices[0].message.content or "").strip()
 
 
+def ask_with_tools(word: str, letter: str, max_rounds: int = 4) -> str:
+    """The same question, but the model may call tools until it answers."""
+    messages = [
+        {"role": "system", "content":
+         "Always use a tool when one fits the question. Do not guess."},
+        {"role": "user", "content": counting_question(word, letter)},
+    ]
+    for _ in range(max_rounds):
+        reply = complete(client, backend, messages, tools=registry.schemas(),
+                         temperature=0.0, max_tokens=300, enable_thinking=False)
+        message = reply.choices[0].message
+        if not message.tool_calls:
+            return (message.content or "").strip()
+        messages.append({
+            "role": "assistant",
+            "content": message.content or "",
+            "tool_calls": [
+                {"id": c.id, "type": "function",
+                 "function": {"name": c.function.name, "arguments": c.function.arguments}}
+                for c in message.tool_calls
+            ],
+        })
+        for call in message.tool_calls:
+            result = registry.call(call.function.name, call.function.arguments)
+            messages.append(result.to_message(call_id=call.id))
+    return "(too many rounds)"
+
+
+from qwen_workshop.parsing import first_number
+
+
+def show_number(number) -> str:
+    return "none" if number is None else f"{number:g}"
+
+
+# Both columns are scored on the model's own final answer. A correct tool does
+# not help a model that never calls it, or that misreads the result.
 print(f"{'word':<14}{'expected':>9}{'no tool':>10}{'with tool':>11}")
 print("-" * 44)
-direct_hits = 0
+direct_hits = tool_hits = 0
 for word, letter, expected in WORDS:
-    guess = ask_directly(word, letter)
-    tooled = registry.call("count_letters", {"word": word, "letter": letter}).content
-    direct_hits += str(expected) in guess
-    print(f"{word:<14}{expected:>9}{guess[:8]:>10}{tooled:>11}")
+    guess = first_number(ask_directly(word, letter))
+    tooled = first_number(ask_with_tools(word, letter))
+    direct_hits += guess == expected
+    tool_hits += tooled == expected
+    print(f"{word:<14}{expected:>9}{show_number(guess):>10}{show_number(tooled):>11}")
 
 print(f"\nwithout tools: {direct_hits}/{len(WORDS)} correct")
-print(f"with tools   : {len(WORDS)}/{len(WORDS)} correct, and it always will be")
+print(f"with tools   : {tool_hits}/{len(WORDS)} correct")
 ```
+
+The tool itself is always right. The model around it is not: it can skip the
+tool, pass the wrong word, or misread the result, and the wording of the question
+matters. That is why the second score is counted and not assumed.
 
 This is the central lesson of the agentic day. **Do not fine-tune a model to
 do arithmetic. Give it a calculator.**
@@ -494,7 +536,7 @@ Rules, in order of importance:
 
 ```python
 # A deliberately safe file tool. Read the guard clause carefully.
-SAFE_ROOT = (REPO_ROOT / "data").resolve()
+SAFE_ROOT = (REPO_ROOT / "data" / "notes").resolve()
 
 
 @tool
@@ -504,12 +546,12 @@ def read_note(filename: str) -> str:
     Args:
         filename: File name inside the notes folder, e.g. "cooking.md".
     """
-    candidate = (SAFE_ROOT / "notes" / filename).resolve()
+    candidate = (SAFE_ROOT / filename).resolve()
     # The containment check. Without it, "../../../etc/passwd" works.
     if not candidate.is_relative_to(SAFE_ROOT):
         raise ToolError("access denied: path escapes the notes folder")
     if not candidate.is_file():
-        available = sorted(p.name for p in (SAFE_ROOT / "notes").glob("*.md"))
+        available = sorted(p.name for p in SAFE_ROOT.glob("*.md"))
         raise ToolError(f"no such note. Available: {', '.join(available)}")
     return candidate.read_text(encoding="utf-8")[:4000]
 

@@ -115,7 +115,7 @@ does not have.
 | **Preference pair** | Showing them two drafts and saying *"this one is better."* |
 | **RLHF** | Training a separate **judge**, then practising against the judge. |
 | **DPO** | Skipping the judge and learning straight from the comparisons. |
-| **β (beta)** | **How far you let them drift** from how they already write. |
+| **β (beta)** | **A leash.** High β is a short leash: they stay close to how they already write. Low β is a long one. |
 | **Reference model** | The **before photo**. Progress is measured against it, not in absolute terms. |
 
 The reason preferences work at all is mundane and important: **people are
@@ -125,7 +125,8 @@ answer between them.
 
 ## 15.2 · The shape of preference data
 
-Three fields. That is the whole format.
+Three fields. That is the whole idea. (In 15.6 we wrap each field in chat
+messages before we write the file, because that is what the trainer needs.)
 
 ```python
 PAIRS = [
@@ -309,8 +310,9 @@ Read it inside out:
   confident would count as progress.
 * The difference of the two rewards — the **margin**. Positive means the policy
   prefers the chosen answer *more than the reference did*.
-* $$\beta$$ — scales the margin. Large β: pull hard, drift far from the
-  reference. Small β: stay close.
+* $$\beta$$ — the weight of the KL penalty from RLHF. **The higher β is, the
+  closer the policy stays to the reference.** That is easy to get backwards;
+  you will see why it is so below.
 * $$-\log\sigma(\cdot)$$ — the logistic loss. "Classify this pair correctly."
 
 That is it. No RL, no reward model, no sampling. Let's compute it.
@@ -348,7 +350,7 @@ print(f"{'policy logp(chosen)':>20}{'logp(rejected)':>16}"
 for policy_chosen, policy_rejected in [
     (-42.0, -38.0),   # unchanged from reference
     (-40.0, -38.0),   # chosen raised
-    (-42.0, -41.0),   # rejected pushed down
+    (-42.0, -40.0),   # rejected pushed down
     (-40.0, -41.0),   # both: the gap has flipped
     (-36.0, -50.0),   # pushed hard
 ]:
@@ -362,14 +364,14 @@ Three things to read off that table:
 
 1. **Row 1 — margin 0, loss `-log σ(0)` = `log 2` ≈ 0.693.** A model that has
    not moved from its reference scores exactly 0.693 on every pair. That
-   number is your sanity check: a DPO run whose loss does not start near 0.693
-   has a bug, almost always in the reference model or the masking.
+   number is your sanity check: a DPO run that starts from its reference and
+   whose loss does not start near 0.693 has a bug, almost always in the reference model or the masking.
 2. **Rows 2 and 3 lower the loss equally.** The loss does not care *how* the
    margin opened. Raising the chosen answer and suppressing the rejected one
    are interchangeable — which is exactly how DPO can quietly make a model
    *less* likely to produce both (see 15.8).
 3. **The gradient column shrinks as the margin grows.** Row 5, with a margin
-   of 18, pulls about a third as hard as row 1 — and at β=0.5 the same margin
+   of 18, pulls a little over a quarter as hard as row 1 — and at β=0.5 the same margin
    would pull essentially not at all (σ(−9) ≈ 0.0001). The logistic curve
    saturates, so a pair the model already gets confidently right contributes
    almost nothing, and DPO spends its capacity on the pairs it still gets
@@ -379,28 +381,52 @@ Three things to read off that table:
 ### What β does
 
 β is the only hyperparameter in the loss, and it controls one thing: how far
-the policy is allowed to travel from the reference.
+the policy may travel from the reference. The direction is easy to get wrong,
+so look at the numbers.
 
 ```python
-print(f"{'margin':>8}" + "".join(f"{f'beta={b}':>12}" for b in (0.01, 0.1, 0.5)))
-for margin in (-4, -1, 0, 1, 4, 10):
-    row = "".join(f"{-logsigmoid(b * margin):>12.4f}" for b in (0.01, 0.1, 0.5))
-    print(f"{margin:>8}" + row)
+BETAS = (0.01, 0.1, 0.5)
+
+print("the loss")
+print(f"{'margin':>8}" + "".join(f"{f'beta={b}':>12}" for b in BETAS))
+for margin in (-4, 0, 4, 20, 100):
+    print(f"{margin:>8}" + "".join(f"{-logsigmoid(b * margin):>12.4f}" for b in BETAS))
+
+print("\nhow hard the pair still pulls (the size of dL/dmargin)")
+for margin in (0, 4, 20, 100):
+    print(f"{margin:>8}" + "".join(f"{b * sigmoid(-b * margin):>12.6f}" for b in BETAS))
 ```
 
-At β=0.01 the loss is nearly flat — every margin scores about 0.69, so there
-is almost no gradient and the policy stays glued to the reference. At β=0.5
-the loss swings hard, so a handful of pairs can move the model a long way.
+At β=0.5 and margin 20 the loss is almost zero and so is the pull: the pair is
+finished, and the policy can stay near the reference. At β=0.01 the same pair
+pulls almost as hard as at the start, and at margin 100 it still has more than
+half of its pull. Nothing tells the policy to stop, so with enough training it
+can move very far.
+
+There is a second way to see it. Suppose annotators agree on 90% of the pairs
+of some kind and disagree on the rest. The average loss is lowest where
+$$\sigma(\beta m) = 0.9$$, which gives $$m = \ln(9) / \beta$$:
+
+```python
+print(f"{'beta':>6}{'pull at the start':>19}{'margin at rest':>16}")
+for beta in BETAS:
+    print(f"{beta:>6}{beta / 2:>19.3f}{math.log(9) / beta:>16.1f}")
+```
+
+With the same data, β=0.01 comes to rest 50 times further from the reference
+than β=0.5. So: **a high β is a short leash, a low β is a long one.** (At margin
+0 a higher β does pull *harder*, so in a short run it may even open the margin
+faster. But it lets go much sooner, and it is the end point that is closer.)
 
 | β | Behaviour | Use when |
 |---|---|---|
-| 0.01–0.05 | Very conservative | Big preference set, long run, drift is the risk |
+| 0.01–0.05 | Long leash: pairs keep pulling, large drift is possible | The behaviour must change a lot, and you watch general ability closely |
 | **0.1** | The default | Start here. Nearly everyone does. |
-| 0.3–0.5 | Aggressive | Few hundred pairs, one narrow behaviour to fix |
+| 0.3–0.5 | Short leash: pairs are soon finished, the policy stays close | The model is already good and drift is the main risk |
 
-The failure modes are asymmetric: β too small does nothing (you waste a run),
-β too large degrades general capability (you waste a model). When in doubt,
-too small.
+The two mistakes look different: β too low can degrade general capability (you
+waste a model), β too high keeps the policy so close to the reference that it
+learns very little (you waste a run). Start at 0.1 and change it in small steps.
 
 > **Exercise 2.** The sign of the margin matters more than its size. Compute
 > `dpo_loss` for margins of −20 and +20 at β=0.1 and explain the asymmetry in
@@ -441,8 +467,8 @@ both times:
 
 The reference makes the objective about **what changed**, which is how the KL
 constraint from the RLHF objective survives into DPO: the loss is written
-entirely in deviations from the reference, so β buys drift in proportion to
-the strength of the preference signal.
+entirely in deviations from the reference, and β sets how large a deviation is
+enough.
 
 **What the reference does not fix.** Both log-probs sinking together. The
 margin is a difference, and a difference is blind to the level — a model that
@@ -452,7 +478,7 @@ defence is watching the reward levels, not the margin.
 
 ## 15.6 · Writing the dataset
 
-TRL's `DPOTrainer` wants exactly the three keys you already have. Validate
+TRL's `DPOTrainer` wants the three keys you already have. Validate
 first — the failure modes here are quiet.
 
 ```python
@@ -486,7 +512,7 @@ job, not a false alarm — **a warning is not a verdict**. Here the extra length
 carries the preference, so we keep both pairs.
 
 Pair 1 is the mirror image and nearly trips it the other way: the chosen
-one-line summary is a third the length of the four-paragraph rejection. Flag
+one-line summary is a third the length of the padded rejection. Flag
 both directions, as `validate_pair` does. A set where chosen is consistently
 *shorter* trains terseness every bit as blindly as the usual failure trains
 padding.
@@ -517,7 +543,22 @@ training, because the model has no way to tell "add the caveat" apart from
 "write more words". Fix it by writing pairs where the *chosen* answer is the
 shorter one, not by deleting the ones that trip the check.
 
+Now write the files. One step is easy to forget. `DPOTrainer` accepts plain
+strings, but then it trains on plain text, **without the chat template** that
+Qwen3 sees in real use. Training data must look exactly like production input
+(notebook 14), so we store each field as a list of messages, and the trainer
+applies the template for us.
+
 ```python
+def to_messages(row):
+    """Plain strings -> the chat format, so that TRL applies the chat template."""
+    return {
+        "prompt": [{"role": "user", "content": row["prompt"]}],
+        "chosen": [{"role": "assistant", "content": row["chosen"]}],
+        "rejected": [{"role": "assistant", "content": row["rejected"]}],
+    }
+
+
 OUT_DIR = REPO_ROOT / "data" / "dpo"
 OUT_DIR.mkdir(parents=True, exist_ok=True)
 
@@ -529,13 +570,13 @@ for name, subset in (("train.jsonl", train_rows), ("eval.jsonl", eval_rows)):
     path = OUT_DIR / name
     with path.open("w", encoding="utf-8") as handle:
         for row in subset:
-            handle.write(json.dumps(row, ensure_ascii=False) + "\n")
+            handle.write(json.dumps(to_messages(row), ensure_ascii=False) + "\n")
     print(f"wrote {len(subset)} rows to {path.relative_to(REPO_ROOT)}")
 ```
 
 Six pairs is a demonstration of the format, not a training set. A real run
 wants **500 or more**, and unlike SFT you cannot substitute care for volume
-here: each pair contributes a single bit of information, so you need many more
+here: a pair only says which of two answers is better, so you need many more
 of them than you needed demonstrations.
 
 ## 15.7 · The real run
@@ -547,14 +588,14 @@ short, and the comments are the lesson.
 ```python
 TRAINING_CODE = '''
 # pip install -r requirements-train.txt
+import torch
 from datasets import load_dataset
 from peft import LoraConfig
 from trl import DPOConfig, DPOTrainer
-from transformers import AutoModelForCausalLM, AutoTokenizer
 
-BASE = "Qwen/Qwen3-0.6B"      # or the SFT adapter you trained in notebook 11
-tokenizer = AutoTokenizer.from_pretrained(BASE)
-model = AutoModelForCausalLM.from_pretrained(BASE, dtype="auto", device_map="auto")
+BASE = "Qwen/Qwen3-0.6B"
+# Older GPUs, such as the T4 in free Colab, have no native bf16.
+BF16 = torch.cuda.is_bf16_supported(including_emulation=False)
 
 dataset = load_dataset("json", data_files={
     "train": "data/dpo/train.jsonl",
@@ -562,29 +603,32 @@ dataset = load_dataset("json", data_files={
 })
 
 trainer = DPOTrainer(
-    model=model,
-    # ref_model=None with a LoRA policy means "the base weights with the
-    # adapter disabled" - the reference is free, which is half of why DPO on
-    # top of LoRA is so cheap.
-    ref_model=None,
+    model=BASE,
+    # No ref_model: with a LoRA policy the reference is the base weights with
+    # the adapter disabled - it is free, which is half of why DPO on top of
+    # LoRA is so cheap.
     args=DPOConfig(
         output_dir="runs/dpo-qwen3-0.6b",
         beta=0.1,                      # section 15.5
-        learning_rate=5e-6,            # ~10x lower than SFT. DPO needs less.
-        num_train_epochs=1,            # more than 1-2 overfits preference sets fast
-        per_device_train_batch_size=2,
-        gradient_accumulation_steps=8, # effective batch 16
-        max_length=1024,
-        max_prompt_length=512,
+        learning_rate=5e-6,            # 40x lower than notebook 11's 2e-4
+        max_steps=20,                  # a demonstration on five pairs. For a real
+                                       # set: num_train_epochs=1 and no max_steps
+        per_device_train_batch_size=1, # real set: 2, with accumulation 8
+        max_length=512,                # prompt and answer together
         logging_steps=5,
+        logging_first_step=True,       # so you can see the 0.693
         eval_strategy="steps",
-        eval_steps=20,
-        bf16=True,
+        eval_steps=10,
+        save_strategy="no",
+        report_to="none",
+        bf16=BF16,
+        fp16=torch.cuda.is_available() and not BF16,
+        seed=613,
     ),
     train_dataset=dataset["train"],
     eval_dataset=dataset["eval"],
-    processing_class=tokenizer,
-    peft_config=LoraConfig(r=16, lora_alpha=32, lora_dropout=0.05,
+    # No lora_dropout: DPOConfig switches dropout off by default.
+    peft_config=LoraConfig(r=16, lora_alpha=32,
                            target_modules=["q_proj", "k_proj", "v_proj", "o_proj"],
                            task_type="CAUSAL_LM"),
 )
@@ -600,6 +644,7 @@ except ImportError:
 
 if has_gpu:
     print("GPU detected. Running the DPO training script.\n")
+    os.chdir(REPO_ROOT)      # the script uses paths from the repository root
     exec(compile(TRAINING_CODE, "<dpo-training>", "exec"))
 else:
     print("No GPU. Not running - here is the script, and what it would do:\n")
@@ -607,11 +652,22 @@ else:
     print("Open this notebook in Colab (T4 is enough for 0.6B) to run it.")
 ```
 
-> **Honesty note.** The authors have not executed this training run against
-> live weights on this machine, and `trl`'s API has moved between versions —
-> if `DPOConfig` rejects an argument, check `DPOConfig.__doc__` for the name
-> your installed version uses. The maths in 15.5 is what matters and it is
-> version-independent.
+> **What a real run printed.** We ran these settings on a CPU (`trl` 1.14.1,
+> five training pairs, 20 steps):
+>
+> | step | loss | rewards/chosen | rewards/rejected | rewards/margins | accuracies |
+> |---|---|---|---|---|---|
+> | 1 | 0.6931 | 0.0000 | 0.0000 | 0.0000 | 0.00 |
+> | 5 | 0.6916 | -0.0077 | -0.0108 | 0.0031 | 0.50 |
+> | 10 | 0.6113 | 0.0603 | -0.1160 | 0.1763 | 1.00 |
+> | 20 | 0.5550 | 0.1129 | -0.1958 | 0.3087 | 1.00 |
+> | held-out pair | 0.6656 | 0.0056 | -0.0503 | 0.0559 | 1.00 |
+>
+> The held-out pair moved in the right direction, but only a little: with five
+> pairs the model mostly learns those five pairs. The GPU settings (`bf16`,
+> `fp16`) are not covered by that run. `trl`'s API also changes between
+> versions: older code passes `max_prompt_length`, which this version does not
+> accept.
 
 ### The four numbers DPO logs
 
@@ -620,13 +676,22 @@ happening:
 
 | Metric | Healthy | What a bad value means |
 |---|---|---|
-| `loss` | starts ≈0.693, falls | not 0.693 at step 0 → reference or masking bug |
-| `rewards/accuracies` | climbs from ~0.5 | stuck at 0.5 → no learning; 1.0 early → pairs too easy |
-| `rewards/margins` | grows steadily | explodes → β too high, drift coming |
+| `loss` | starts ≈0.693, falls | not 0.693 at the first step → reference or masking bug |
+| `rewards/accuracies` | climbs from 0 | stays near 0.5 → no learning; 1.0 at once → pairs too easy, or too few |
+| `rewards/margins` | grows, then flattens | grows without end → the model is drifting |
 | `rewards/chosen` | **can go negative** | see below |
 
-That last row surprises everyone. `rewards/chosen` is
-`log π(y_w) − log π_ref(y_w)`, and it frequently ends up *below zero* in a
+**Accuracy starts at 0, not at 0.5.** It is the share of pairs with a positive
+margin. Before the first update every margin is exactly 0, and 0 is not
+positive.
+
+**The logged rewards include β.** `rewards/margins` is β times the margin of
+15.5, so divide by β before you compare runs with different values. If margins
+keep growing and general quality drops, lower the learning rate, stop earlier
+or *raise* β. Lowering β makes the leash longer.
+
+The last row surprises everyone. `rewards/chosen` is
+`β(log π(y_w) − log π_ref(y_w))`, and it frequently ends up *below zero* in a
 healthy run: the model made the chosen answer less likely than the reference
 did, while making the rejected answer less likely still. The margin is what
 the loss optimises, and the margin does not care about absolute levels.
@@ -647,8 +712,8 @@ the margin.
 | Failure | Symptom | Cause | Fix |
 |---|---|---|---|
 | **Length bias** | Answers get steadily longer and more padded | Chosen answers were longer in the data | Balance lengths; length-normalise; or use SimPO |
-| **Capability loss** | Preferred behaviour improves, everything else degrades | β too high, or too many epochs | Lower β; one epoch; keep a general eval set |
-| **Degenerate drift** | Both reward curves far below zero; bland, hedging answers | Loss optimised the margin by suppressing everything | Lower LR, lower β, check pair quality |
+| **Capability loss** | Preferred behaviour improves, everything else degrades | Too much drift: learning rate too high, too many epochs, or β too low | Lower LR; one epoch; higher β; keep a general eval set |
+| **Degenerate drift** | Both reward curves far below zero; bland, hedging answers | Loss optimised the margin by suppressing everything | Lower LR, fewer steps, higher β; check pair quality |
 | **Sycophancy** | Agrees with the user even when the user is wrong | Annotators preferred agreeable answers | Fix the rubric, not the hyperparameters |
 
 The last one deserves its own paragraph, because it is not a bug you can tune
@@ -705,8 +770,8 @@ run looks like: a reference model near chance, a tuned model clearly above it,
 on pairs it never trained on.
 
 The 100% is also a lesson in itself. Five pairs is five pairs — the 95%
-confidence interval on 5/5 runs from roughly 48% to 100%, which is to say it
-excludes nothing. Report win rates with the denominator, always, and do not
+confidence interval on 5/5 runs from roughly 48% to 100%, so it does not even
+exclude a coin toss. Report win rates with the denominator, always, and do not
 believe one under about 200 held-out pairs.
 
 ## Checkpoint

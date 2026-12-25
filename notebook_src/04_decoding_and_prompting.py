@@ -131,10 +131,12 @@ temperature_effect("My favourite colour is")
 # %%
 prompt = "Write one sentence describing a winter morning in Astana."
 
+# top_k=0 and top_p=1.0 mean "no filter". Otherwise the default top_k=20 would
+# remove the unlikely tokens and hide most of the effect of temperature.
 for temp in (0.1, 0.7, 1.3):
     print(f"--- temperature = {temp} ---")
     for run in range(2):
-        out = chat(qwen, prompt, sampling=SamplingParams(temperature=temp, top_p=0.95,
+        out = chat(qwen, prompt, sampling=SamplingParams(temperature=temp, top_k=0, top_p=1.0,
                                                          max_new_tokens=60))
         wrap_print(out.text)
     print()
@@ -196,7 +198,8 @@ show_truncation("My favourite colour is")          # uncertain -> many survive
 # tight when the model knows the answer and generous when it genuinely does not.
 #
 # > **Exercise 1.** Generate the same prompt 5 times with `temperature=1.5,
-# > top_p=1.0` (no truncation) and 5 times with `temperature=1.5, top_p=0.9`.
+# > top_k=0, top_p=1.0` (no truncation) and 5 times with `temperature=1.5,
+# > top_k=0, top_p=0.9`.
 # > Count how many outputs in each group are coherent.
 
 # %% [markdown]

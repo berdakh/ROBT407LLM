@@ -221,11 +221,14 @@ Then run a model straight from Hugging Face:
 
 ```bash
 # Interactive chat; downloads the GGUF on first use
-llama-cli -hf Qwen/Qwen3-0.6B-GGUF:Q4_K_M
+llama-cli -hf Qwen/Qwen3-0.6B-GGUF:Q8_0
 
 # OpenAI-compatible server on :8080
-llama-server -hf Qwen/Qwen3-0.6B-GGUF:Q4_K_M -c 8192 --port 8080
+llama-server -hf Qwen/Qwen3-0.6B-GGUF:Q8_0 -c 8192 --port 8080
 ```
+
+(Q8_0 is the only quant in Qwen's own repository for the 0.6B model. For the
+4B model, `Qwen/Qwen3-4B-GGUF:Q4_K_M` works.)
 
 Flags worth knowing:
 
@@ -326,7 +329,7 @@ def score_model(answer_fn) -> float:
 #         client, backend, [{"role": "user", "content": q}],
 #         temperature=0.0, max_tokens=50, enable_thinking=False
 #     ).choices[0].message.content)
-#     print(f"\nQ4_K_M score: {score:.0%}")
+#     print(f"\nollama score: {score:.0%}")
 
 print("Uncomment the block above once Ollama is running.")
 print(f"This quiz has {len(QUIZ)} questions - far too few to conclude anything.")

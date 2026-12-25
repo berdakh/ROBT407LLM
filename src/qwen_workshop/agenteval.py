@@ -6,7 +6,7 @@ For a single generation you check the output. For an agent that is not enough,
 because an agent can reach the right answer the wrong way:
 
 * It guessed, and happened to be right. Next week it guesses wrong.
-* It called eleven tools where two would do. Correct, and forty times the cost.
+* It called eleven tools where two would do. Correct, and several times the cost.
 * It called ``send_message`` while answering a read-only question. Correct
   answer, unacceptable behaviour.
 * It looped until ``max_steps`` and then bluffed a confident answer.

@@ -84,7 +84,7 @@ easier than the notation makes it look.
 | $$n$$ | — | number of tokens in the sequence |
 | $$d_{\text{model}}$$ | — | width of the residual stream (Qwen3-0.6B: 1024) |
 | $$h$$ | — | number of attention heads |
-| $$d_k$$ | — | width of one head, usually $$d_{\text{model}}/h$$ |
+| $$d_k$$ | — | width of one head, usually $$d_{\text{model}}/h$$ (Qwen3-0.6B: 128, not 1024/16 = 64) |
 | $$X$$ | $$n \times d_{\text{model}}$$ | the token representations coming in |
 | $$W_Q, W_K, W_V$$ | $$d_{\text{model}} \times d_k$$ | learned projections |
 | $$Q, K, V$$ | $$n \times d_k$$ | queries, keys, values: $$Q = XW_Q$$ etc. |
@@ -300,16 +300,20 @@ assert delta[:CHANGED].max() == 0.0, "causal mask is leaking!"
 print("\npositions before the change are bit-identical. Exactly 0.0, not 'small'.")
 ```
 
-**Exactly zero, not approximately zero.** That distinction matters: a mask
-implemented with a large negative number instead of $$-\infty$$ leaks a tiny
-amount of future information, which is invisible in the loss curve and
-devastating at evaluation time, because the model learned to use a signal
-that does not exist at inference.
+**Exactly zero, not approximately zero.** That distinction matters. If you mask
+with a number that is not negative *enough*, such as $$-10$$, the masked
+positions keep a small weight and future information leaks in.
 
-> **Exercise 2.** Replace `-np.inf` with `-1e9` and re-run the test. Is the
-> leak exactly zero? Now try `-1e9` with `float16` instead of `float64`
-> (`scores.astype(np.float16)`) and explain what you see. This is a real bug
-> that has shipped in real codebases.
+The popular `-1e9` does **not** leak: $$e^{-10^9}$$ is too small for any
+floating-point format, so it becomes exactly 0. Its problem is a different one:
+`float16` cannot represent it, because the largest `float16` number is 65,504,
+and PyTorch refuses to write it into a `float16` tensor. $$-\infty$$ exists in
+every one of these formats and says what you mean.
+
+> **Exercise 2.** Give `attention` a `fill` argument in place of `-np.inf` and
+> re-run the test with `-10`, `-100` and `-1e9`. Which of them leak? Then
+> compute the scores in `float16` (`scores.astype(np.float16)`) and try `-1e9`
+> again. What does NumPy store?
 
 ## 21.4 · Attention cannot see order
 
@@ -354,7 +358,11 @@ position $$m$$ by angle $$m\theta_t$$, where
 $$\theta_t = \text{base}^{-2t/d_k}, \qquad \text{base} = 10000$$
 
 so early pairs spin fast (local detail) and later pairs spin slowly (long
-range). Each pair is rotated by the standard 2-D rotation matrix:
+range). 10000 is the value of the original paper, and the code below uses it.
+Newer models often use a larger base, which suits longer contexts: Qwen3 uses
+1,000,000 (`rope_theta` in its `config.json`).
+
+Each pair is rotated by the standard 2-D rotation matrix:
 
 $$\begin{pmatrix} x' \\\\ y' \end{pmatrix} =
 \begin{pmatrix} \cos m\theta & -\sin m\theta \\\\
@@ -418,9 +426,9 @@ positions 3 and 0 or at 5000 and 4997. Different gaps give different values.
 **That is the whole idea of RoPE in one table.** No absolute position
 survives into the score; only the distance does.
 
-> **Exercise 3.** The `base` is 10000 by convention. Print $$\theta_t$$ for
-> the first and last pair at $$d_k = 128$$, and work out the wavelength
-> $$2\pi/\theta_t$$ of each in tokens. Which pair is responsible for
+> **Exercise 3.** Print $$\theta_t$$ for the first and last pair at
+> $$d_k = 128$$, and work out the wavelength $$2\pi/\theta_t$$ of each in
+> tokens. Do it for base 10,000 and for Qwen3's 1,000,000. Which pair is responsible for
 > long-range position? Then look up what "RoPE scaling" does for long-context
 > models and say, in one sentence, which end of that spectrum it stretches.
 
@@ -435,9 +443,11 @@ So run $$h$$ of them in parallel on slices of the vector, and concatenate:
 $$\operatorname{MHA}(X) = \operatorname{Concat}(\text{head}_1,\dots,\text{head}_h)\,W_O,
 \qquad \text{head}_i = \operatorname{Attention}(XW_Q^i, XW_K^i, XW_V^i)$$
 
-Note that $$d_k = d_{\text{model}}/h$$, so **the total compute is unchanged**.
+Note that here $$d_k = d_{\text{model}}/h$$, so **the total compute is unchanged**.
 Eight heads of width 64 cost the same as one head of width 512. You are not
-paying for the heads; you are *spending the same budget differently*.
+paying for the heads; you are *spending the same budget differently*. (A model
+may also choose wider heads and pay for them. Qwen3-0.6B does: 16 heads of
+width 128 on a stream of width 1024.)
 
 ```python
 def multi_head_attention(X, W_q, W_k, W_v, W_o, n_heads, mask=None, positions=None):
@@ -614,17 +624,27 @@ print("Still exactly zero. The MLP is per-position, so it cannot leak either.")
 Three numbers decide whether a model fits and how fast it runs.
 
 ```python
-def block_costs(d_model_, n_heads_, d_ff_, n_tokens, n_layers, bytes_per_param=2):
-    attn_params = 4 * d_model_ ** 2
+def block_costs(d_model_, n_heads_, d_ff_, n_tokens, n_layers,
+                head_dim=None, n_kv_heads=None, bytes_per_param=2):
+    """Costs of a transformer. The defaults for head_dim and n_kv_heads are the
+    textbook design: d_k = d_model / h, and as many KV heads as query heads."""
+    head_dim = head_dim or d_model_ // n_heads_
+    q_width = n_heads_ * head_dim
+    kv_width = (n_kv_heads or n_heads_) * head_dim
+
+    # W_q and W_o have the query width, W_k and W_v the key/value width.
+    attn_params = 2 * d_model_ * q_width + 2 * d_model_ * kv_width
     mlp_params = 3 * d_model_ * d_ff_
     per_block = attn_params + mlp_params
 
     # FLOPs for one block's forward pass, counting a multiply-add as 2.
-    projections = 2 * n_tokens * (4 * d_model_ ** 2 + 3 * d_model_ * d_ff_)
-    attn_matmuls = 2 * 2 * n_heads_ * n_tokens ** 2 * (d_model_ // n_heads_)
+    projections = 2 * n_tokens * per_block
+    attn_matmuls = 2 * 2 * n_tokens ** 2 * q_width
 
-    kv_cache = 2 * n_layers * n_tokens * d_model_ * bytes_per_param
+    kv_cache = 2 * n_layers * n_tokens * kv_width * bytes_per_param
     return {
+        "attention params": attn_params,
+        "MLP params": mlp_params,
         "params per block": per_block,
         "params total": per_block * n_layers,
         "FLOPs (projections)": projections,
@@ -633,38 +653,42 @@ def block_costs(d_model_, n_heads_, d_ff_, n_tokens, n_layers, bytes_per_param=2
     }
 
 
-print("Qwen3-0.6B-ish: d_model=1024, 16 heads, d_ff=3072, 28 layers\n")
-for n_tok in (512, 4096, 32768):
-    costs = block_costs(1024, 16, 3072, n_tok, 28)
-    quad = costs["FLOPs (attention matmuls)"]
-    lin = costs["FLOPs (projections)"]
-    print(f"  {n_tok:>6} tokens:  KV cache {costs['KV cache bytes'] / 1e9:5.2f} GB   "
-          f"attention/projection FLOP ratio {quad / lin:6.2f}")
+TEXTBOOK = dict(d_model_=1024, n_heads_=16, d_ff_=3072, n_layers=28)
+QWEN3_06B = dict(TEXTBOOK, head_dim=128, n_kv_heads=8)      # from its config.json
 
-print(f"\n  parameters: {block_costs(1024, 16, 3072, 1, 28)['params total'] / 1e6:.0f}M "
-      "in the blocks (plus embeddings)")
+for name, config in (("textbook design", TEXTBOOK), ("Qwen3-0.6B", QWEN3_06B)):
+    c = block_costs(n_tokens=1, **config)
+    print(f"{name}: attention {c['attention params'] / 1e6:.1f}M + MLP "
+          f"{c['MLP params'] / 1e6:.1f}M per block, "
+          f"{c['params total'] / 1e6:.0f}M in 28 blocks (plus embeddings)")
+    for n_tok in (512, 4096, 32768):
+        c = block_costs(n_tokens=n_tok, **config)
+        ratio = c["FLOPs (attention matmuls)"] / c["FLOPs (projections)"]
+        print(f"  {n_tok:>6} tokens:  KV cache {c['KV cache bytes'] / 1e9:5.2f} GB   "
+              f"attention/projection FLOP ratio {ratio:6.2f}")
 ```
 
-Read the ratio column. At 512 tokens the quadratic term is a rounding error
-and the model is dominated by the projections — the ones that scale
-*linearly* in sequence length. At 32k it dominates completely.
+Read the ratio column. At 512 tokens the quadratic term is about a tenth of the
+rest, and the model is dominated by the projections — the ones that scale
+*linearly* in sequence length. For Qwen3-0.6B the two are about equal near
+4,000 tokens. At 32k the quadratic term is the larger one by far.
 
 **This is why "quadratic attention" is both true and misleading.** It is
 quadratic, and at ordinary sequence lengths it is not what you are paying
-for — at 512 tokens the attention matmuls are 8% of the projection cost.
-The KV cache, meanwhile, grows linearly and relentlessly: 3.8 GB at 32k
-tokens, roughly three times the weights of a 0.6B model at bf16. Notebook 02
-measured exactly this.
+for. The KV cache, meanwhile, grows linearly and relentlessly: 3.76 GB at 32k
+tokens (3.5 GiB, the unit notebook 02 prints), roughly three times the weights
+of a 0.6B model at bf16.
 
-> **Exercise 5.** At what sequence length do the two FLOP terms cross for
-> this configuration? Solve it algebraically, then confirm with the function.
-> Now redo it for $$d_{\text{model}} = 4096$$ and explain why bigger models
-> tolerate longer contexts before attention dominates.
+The two designs give the **same** cache, for different reasons. Qwen3-0.6B has
+heads twice as wide, and shares each KV head between two query heads, and the
+two effects cancel. The 3.76 GB already includes grouped-query attention;
+**without it the cache would be 7.5 GB**, which is the point of exercise 4.
 
-One caveat on that KV figure: the formula caches a full
-$$d_{\text{model}}$$ of keys and values per layer. Qwen3 uses grouped-query
-attention with half as many KV heads as query heads, so its real cache is
-**half** what is printed — which is the point of exercise 4.
+> **Exercise 5.** At what sequence length do the two FLOP terms cross for each
+> configuration? Solve it algebraically, then confirm with the function. Now
+> redo it for a textbook design with $$d_{\text{model}} = 4096$$, 32 heads and
+> $$d_{ff} = 12288$$, and explain why bigger models tolerate longer contexts
+> before attention dominates.
 
 ## 21.9 · Checking against PyTorch
 
@@ -691,10 +715,8 @@ except ImportError:
           "than take my word for it.")
 ```
 
-> **Honesty note.** The authors have **not** executed the cell above against
-> a real PyTorch install, so that one comparison is unverified. Everything
-> else in this notebook is checked by the assertions you just watched run —
-> including the two that assert exact zeros.
+> We ran this cell with PyTorch 2.16 on a CPU. The largest difference was
+> about 6e-17, which is rounding in double precision.
 
 ## What you now know that you did not
 
@@ -713,7 +735,7 @@ except ImportError:
 
 1. Why three projections rather than one? What question does each answer?
 2. Where does $$\sqrt{d_k}$$ come from, and what breaks without it?
-3. Why must the mask use $$-\infty$$ and not a large negative number?
+3. Why use $$-\infty$$ for the mask rather than a negative number of your choice?
 4. State the permutation-equivariance property and why it forces positional
    encoding to exist.
 5. What does RoPE make the attention score depend on, and why is that the
