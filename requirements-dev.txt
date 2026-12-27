@@ -1,6 +1,6 @@
-# For working on the workshop materials themselves.
+# For testing and changing the code itself.
 
 pytest>=8.0
 ruff>=0.6
 nbformat>=5.10
-gradio>=4.40        # optional capstone UI (notebook 12)
+gradio>=4.40        # optional capstone UI

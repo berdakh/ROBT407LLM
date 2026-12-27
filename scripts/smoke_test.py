@@ -87,7 +87,7 @@ def main() -> int:
         return 1
 
     print("\n" + "=" * 64)
-    print(" ALL CHECKS PASSED - you are ready for day 1")
+    print(" ALL CHECKS PASSED - you are ready")
     print("=" * 64)
     return 0
 

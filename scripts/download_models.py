@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Pre-download the models the workshop uses.
+"""Pre-download the models the book uses.
 
 Do this on good wifi, ideally the night before.
 

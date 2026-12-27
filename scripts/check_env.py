@@ -34,7 +34,7 @@ def main() -> int:
 
     if report.device == "cpu":
         print("\nCPU-only: expect 8-20 tokens/second on the 0.6B model.")
-        print("Everything in the workshop works, but use the smallest models,")
+        print("Almost everything in the book works, but use the smallest models,")
         print("or open the notebooks in Google Colab with a free T4 GPU.")
 
     missing_core = [p for p in CORE_PACKAGES if report.packages.get(p) is None]
@@ -53,7 +53,7 @@ def main() -> int:
     print("  1. python scripts/download_models.py --set core")
     print("  2. jupyter lab notebooks/01_llm_foundations.ipynb")
     if not report.binaries.get("ollama"):
-        print("\nOllama is not installed. You will need it from day 2:")
+        print("\nOllama is not installed. You will need it from Chapter 10 on:")
         print("  curl -fsSL https://ollama.com/install.sh | sh")
     return 0
 
