@@ -67,7 +67,7 @@ def main() -> int:
     args = parser.parse_args()
 
     print("=" * 64)
-    print(" ROBT407LLM workshop - smoke test")
+    print(" Open-weight LLMs - smoke test")
     print("=" * 64)
 
     try:

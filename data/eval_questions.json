@@ -1,6 +1,6 @@
 [
   {
-    "question": "When is the ROBT407LLM midterm and where?",
+    "question": "When is the CS305 midterm and where?",
     "expected_sources": [
       "study.md"
     ],

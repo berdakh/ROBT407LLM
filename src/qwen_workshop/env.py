@@ -177,7 +177,7 @@ def describe_environment(report: EnvReport | None = None) -> str:
     report = report or check_environment()
     lines = [
         "=" * 64,
-        " ROBT407LLM workshop - environment report",
+        " Open-weight LLMs - environment report",
         "=" * 64,
         f"Python        : {report.python_version}",
         f"Platform      : {report.platform}",

@@ -311,7 +311,7 @@ politely asking the model to ignore it.
 slightly worse quality. See notebook 05.
 
 **RAG (Retrieval-Augmented Generation)** ⭐ — Retrieve relevant documents, then
-generate an answer from them. The highest-value technique in this workshop.
+generate an answer from them. The highest-value technique in this handbook.
 
 **ReAct** — *Reason + Act*. An agent pattern using a text protocol
 (Thought/Action/Observation). Predates native tool calling and still works with

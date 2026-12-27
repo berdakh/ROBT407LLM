@@ -1,4 +1,4 @@
-"""Helper library for the ROBT407LLM Qwen open-weight models workshop.
+"""Helper library for the book Open-Weight LLMs & Agentic AI.
 
 Everything here is deliberately small and readable: students are expected to
 open these files, not just import them. Nothing is hidden behind a framework.
