@@ -4,12 +4,11 @@
 # version. If you need a specific one, install torch first from
 # https://pytorch.org/get-started/locally/ and then run this file.
 
-# NOTE: these are lower bounds, so you get whatever is current. Teaching a
-# class? Use requirements-lock.txt instead - it pins exact versions so a
-# mid-workshop release cannot break every student at once.
-#
-# The notebooks were written against transformers 4.x and openai 1.x. Both
-# have since shipped new major versions. See requirements-lock.txt.
+# These lower bounds are an exploratory install, not a verified course baseline.
+# requirements-lock.txt pins direct dependencies for Python 3.12. Follow
+# docs/guides/cpu-installation.md to select CPU Torch before installing it.
+# Exact pins still need the recorded API, model and notebook checks; they do
+# not imply all platforms, servers or training paths have been validated.
 
 # --- model loading and inference ---
 torch>=2.4

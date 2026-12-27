@@ -97,7 +97,10 @@ security controls.
 Design so that a successful injection does not matter:
 
 - The agent has no tool that can send data anywhere.
-- Irreversible actions require a human `confirmed="yes"`.
+- Calling code must obtain human approval **before dispatching** an irreversible
+  action. A `confirmed="yes"` argument is model output, not evidence of consent.
+  Notebook 10 gates `send_message` outside the model; notebooks 17, 19 and 20
+  deliberately use simulated sends. Never connect those mocks directly to a real sender.
 - Retrieved content goes in a user message, clearly delimited, never the system prompt.
 - Every run is logged, so you can investigate afterwards.
 

@@ -276,7 +276,7 @@ speed closer to a small one. See *active parameters*, and
 usually is not. Distinct from *open source*. See
 [Open-weight models](open-weight-models.html).
 
-**Orchestrator** — An agent that fans subtasks out to specialists and synthesises their results. A wedding planner briefing the florist, caterer and photographer. Costs roughly three times a single agent, and you pay every specialist whether or not their output is used. Only worth it when the subtasks are genuinely independent.
+**Orchestrator** — An agent that fans subtasks out to specialists and synthesises their results. A wedding planner briefing the florist, caterer and photographer. In notebook 19, uses eight model calls versus two for one tool-using specialist (about four times as many), and you pay every specialist whether or not their output is used. Only worth it when the subtasks are genuinely independent.
 
 **Outcome evaluation** — Checking whether the final answer is right. Necessary and not sufficient for an agent — see *trajectory evaluation*.
 
@@ -325,7 +325,7 @@ the top *k* results. The number to measure when debugging retrieval.
 **Reranker** — A cross-encoder that re-scores retrieved candidates. Retrieve 20
 cheaply, rerank to 3 accurately.
 
-**Router** — An agent that picks which specialist handles a task, then steps out of the way. The receptionist at a clinic. Two model calls, the cheapest useful multi-agent pattern — and because it decides **once**, it is not itself an agent.
+**Router** — An agent that picks which specialist handles a task, then steps out of the way. The receptionist at a clinic. Three model calls in notebook 19 (route, specialist tool call, specialist reply); two if the specialist needs no tool — and because it decides **once**, it is not itself an agent.
 
 **Safetensors** ⭐ — A weight file format that is pure data and cannot execute
 code. Always prefer it over the legacy `.bin` pickle format.

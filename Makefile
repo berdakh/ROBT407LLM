@@ -9,13 +9,13 @@ help:  ## Show this help
 install:  ## Install core + dev requirements (latest compatible)
 	pip install -r requirements.txt -r requirements-dev.txt
 
-install-locked:  ## Install the exact versions used for teaching
+install-locked:  ## Install direct teaching pins (choose CPU/GPU Torch first)
 	pip install -r requirements-lock.txt -r requirements-dev.txt
 
-lock:  ## Regenerate requirements-lock.txt from the CURRENT environment
-	@echo "Only run this where you have verified the notebooks actually work."
-	pip freeze --exclude-editable > requirements-lock.txt
-	@echo "Wrote requirements-lock.txt - commit it with a note on what you tested."
+lock:  ## Snapshot the current environment without overwriting reviewed teaching pins
+	@mkdir -p outputs
+	python -m pip freeze --exclude-editable > outputs/requirements-freeze.txt
+	@echo "Wrote outputs/requirements-freeze.txt; review with validation evidence before reuse."
 
 test:  ## Run the test suite (no model or network needed)
 	python -m pytest

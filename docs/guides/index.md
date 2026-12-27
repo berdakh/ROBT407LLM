@@ -13,6 +13,7 @@ the material you will come back to after the workshop is over.
 |---|---|
 | [Before you start](before-you-start.html) | **Three days before day 1** |
 | [Setup](setup.html) | Installing, in detail |
+| [CPU installation and checks](cpu-installation.html) | Pinned student setup and reproducible acceptance checks |
 | [Run in Colab](colab.html) | No GPU, or no local install |
 | [Open-weight models](open-weight-models.html) | Day 1, or when choosing a model |
 | [The Qwen family](qwen-family.html) | When deciding which model to download |

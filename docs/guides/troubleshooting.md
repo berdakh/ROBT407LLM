@@ -94,7 +94,7 @@ Downloads resume, so retrying does not restart from zero.
 A gated or private repo. Accept the licence on the model page, then:
 
 ```bash
-huggingface-cli login
+hf auth login
 ```
 
 If the repo is public and you still get 404, check the spelling — `Qwen/Qwen3-0.6B`
@@ -103,10 +103,15 @@ is case-sensitive.
 ### `No space left on device`
 
 ```bash
-huggingface-cli scan-cache       # see what is large
-huggingface-cli delete-cache     # interactive cleanup
+hf cache ls       # see what is large
+hf cache rm model/ORG/MODEL     # select an ID shown by hf cache ls; prompts before deletion
 export HF_HOME=/bigger/disk/hf   # or move the cache entirely
 ```
+
+`model/ORG/MODEL` is a placeholder: copy the exact model ID from `hf cache ls`.
+Review the deletion prompt; do not remove a cache another exercise needs.
+The commands are supplied by the pinned `huggingface-hub` package; see the
+[CPU installation checks](cpu-installation.html).
 
 ### Windows: `OSError` about long file names
 

@@ -26,9 +26,14 @@ export HF_HOME=/path/with/space      # move the model cache
 export HF_ENDPOINT=https://hf-mirror.com   # use a mirror
 export HF_HUB_OFFLINE=1              # work entirely offline
 
-huggingface-cli scan-cache           # what is using disk
-huggingface-cli delete-cache         # clean up
+hf cache ls           # what is using disk
+hf cache rm model/ORG/MODEL         # select an ID shown by hf cache ls; prompts before deletion
 ```
+
+`model/ORG/MODEL` is a placeholder: copy the exact model ID from `hf cache ls`.
+Review the deletion prompt; do not remove a cache another exercise needs.
+The commands are supplied by the pinned `huggingface-hub` package; see the
+[CPU installation checks](cpu-installation.html).
 
 ## Ollama
 

@@ -30,11 +30,16 @@ your costs and your retrieval quality.
 
 | | |
 |---|---|
-| **Cyrillic is 2 bytes per character in UTF-8** | exact, and the floor under everything else |
+| **Cyrillic is 2 bytes per character in UTF-8** | for Cyrillic letters; spaces, ASCII digits and punctuation still use one byte; this does not impose a 2x token multiplier |
 | **Tokenizers charge far more than that** | a toy BPE trained on English-dominant text splits Kazakh into single letters — roughly **3x** the tokens |
 | **A bigger vocabulary makes it worse** | extra merges go to whatever is frequent, and that is English |
 | **Expect ~1.8x for Russian and ~3x for Kazakh with real Qwen3** | measured on 488 parallel passages; measure your own too; notebook 01 and notebook 22 both do it |
 | **Root cause: text scarcity, not script** | there is simply far less varied Kazakh text on the public internet |
+
+These are tokenizer- and corpus-specific totals against English, not factors
+to multiply by the byte ratio. Compare translations of the same content;
+characters/token alone cannot measure that cost. Notebook 22 separates its toy
+BPE experiment from the real Qwen3 measurements.
 
 ## What a 3x multiplier costs you
 
@@ -42,9 +47,9 @@ Three consequences, in the order they will bite:
 
 | | Effect |
 |---|---|
-| **Context** | A 32k window holds ~131,000 characters of English and ~44,000 of Kazakh. Your users get a third of the document, silently. |
+| **Context** | At the illustrative rates of 4.8 English and 1.6 Kazakh characters/token, 32,768 tokens hold ~157,000 and ~52,000 characters, before prompt overhead. Character capacity and same-content token cost are different measurements. |
 | **Cost** | Three times the bill for the same content on any per-token pricing. |
-| **Latency** | Roughly three times the generation time. Tokens come out one at a time, so a Kazakh answer streams at a third of the speed. |
+| **Latency** | About three times the output-token work for the same content at unchanged tokens/second; actual latency also depends on prompt length, hardware and serving. |
 
 The latency one is the most visible to users and the least discussed.
 
