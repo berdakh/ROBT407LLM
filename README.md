@@ -234,8 +234,8 @@ on a real run are estimates until you teach it once.
 
 ```bash
 make install          # latest compatible versions
-make install-locked   # the exact versions you teach with
-make lock             # regenerate the lock file from a verified environment
+make install-locked   # direct pins; select CPU/GPU Torch first
+make lock             # write outputs/requirements-freeze.txt for review
 make test             # 294 tests, no model or network needed
 make check       # tests + notebooks built and valid
 make lint        # ruff
@@ -299,3 +299,9 @@ Cloud, and the open-source ecosystem around
 [transformers](https://github.com/huggingface/transformers),
 [llama.cpp](https://github.com/ggml-org/llama.cpp),
 [Ollama](https://ollama.com) and [vLLM](https://github.com/vllm-project/vllm).
+
+For a pinned CPU student install, follow [CPU installation and checks](docs/guides/cpu-installation.md).
+The [December 25 companion-book errata](docs/companion-book-errata.md) tracks the
+notebook, guide and handbook corrections from PR #19. The
+[validation record](docs/validation/teaching-sync-pr19.md) separates measured
+results from checks that still need pretrained models, live servers or a GPU.

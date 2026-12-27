@@ -34,7 +34,7 @@ product. No calculus — nothing here is differentiated.
 | $$n$$ | — | tokens in the sequence |
 | $$d_{\text{model}}$$ | — | width of the residual stream |
 | $$h$$ | — | attention heads |
-| $$d_k$$ | — | width of one head, $$d_{\text{model}}/h$$ |
+| $$d_k$$ | — | width of one head; $$d_{\text{model}}/h$$ in the textbook design, 128 in Qwen3-0.6B |
 | $$X$$ | $$n \times d_{\text{model}}$$ | token representations entering a block |
 | $$W_Q, W_K, W_V$$ | $$d_{\text{model}} \times d_k$$ | learned projections |
 | $$Q, K, V$$ | $$n \times d_k$$ | queries, keys, values |
@@ -111,10 +111,9 @@ head width**.
 measures this: at $$d_k = 64$$, unscaled scores give one position 96% of the
 weight and an entropy of 0.18 nats, against 1.86 nats scaled.
 
-The consequence is not untidiness, it is that **training stops**. The
-derivative of softmax is proportional to $$p_i(1 - p_i)$$, which vanishes as
-$$p \to 1$$. A saturated attention row produces no gradient. Without the
-scaling, wide-headed deep models do not train at all.
+The diagonal softmax derivative is $$p_i(1 - p_i)$$, which approaches zero
+as $$p_i \to 1$$. Saturation makes gradients small and training harder;
+it is not a proof that every unscaled model cannot train.
 
 ### The operation, complete
 
@@ -139,12 +138,15 @@ and because $$e^{-\infty} = 0$$, those positions receive **exactly** zero
 weight.
 
 {: .warning }
-> **Use $$-\infty$$, not a large negative number.** A mask built from `-1e9`
-> leaks a minuscule amount of future information. It is invisible in the loss
-> curve — training looks slightly *better* — and it corrupts evaluation,
-> because the model has learned to use a signal that does not exist at
-> inference time. In `float16`, `-1e9` is not even representable. This bug has
-> shipped in real codebases.
+> **Choose the mask for the computation's dtype.** In notebook 21's
+> `float64` example, `-1e9` does **not** leak: its exponential underflows to
+> exactly zero. `-10` leaves forbidden weights and measurably leaks;
+> `-100` leaves tiny positive weights but no measurable output change there.
+> In `float16`, `-1e9` is not representable: NumPy casts it to `-inf` with an
+> overflow warning, while PyTorch `masked_fill` rejects it. Prefer `-inf`,
+> or a suitable dtype-specific finite minimum. Handle fully masked rows
+> separately: all `-inf` gives NaNs in a plain softmax; an all-equal finite
+> mask gives a uniform distribution over forbidden positions.
 
 The notebook verifies the property the mask is supposed to have: change a
 token at position 3, and the outputs at positions 0–2 are **bit-identical** —
@@ -178,7 +180,10 @@ proportional to position.
 Treat the $$d_k$$ dimensions as $$d_k/2$$ pairs. Rotate pair $$t$$ at position
 $$m$$ by $$m\theta_t$$, where
 
-$$\theta_t = \text{base}^{-2t/d_k}, \qquad \text{base} = 10000$$
+$$\theta_t = \text{base}^{-2t/d_k}$$
+
+The original RoPE base is 10,000; Qwen3 uses 1,000,000. The notebook
+starts with the original base for illustration and compares both in exercise 3.
 
 Early pairs spin quickly and carry local detail; later pairs spin slowly and
 carry long-range position. Each pair gets the ordinary 2-D rotation:
@@ -219,10 +224,12 @@ $$\operatorname{MHA}(X) = \operatorname{Concat}(\text{head}_1, \dots, \text{head
 
 $$\text{head}_i = \operatorname{Attention}(XW_Q^i,\; XW_K^i,\; XW_V^i)$$
 
-Since $$d_k = d_{\text{model}}/h$$, **the total compute is unchanged**. Eight
-heads of width 64 cost what one head of width 512 costs. You are not buying
-heads; you are spending a fixed budget differently — several narrow views
-instead of one wide one.
+In the textbook design, $$d_k = d_{\text{model}}/h$$, so splitting the same
+total width among heads preserves the main projection and attention FLOP counts.
+Eight heads of width 64 cost what one head of width 512 costs in this model
+of the operations. Real configurations can choose wider heads: Qwen3-0.6B
+uses 16 query heads of width 128, a total query width of 2048 despite a
+1024-wide residual stream.
 
 {: .tip }
 > A reliable self-test: multi-head attention with $$h = 1$$ must reduce
@@ -231,9 +238,10 @@ instead of one wide one.
 
 ### Grouped-query attention
 
-Qwen3 uses fewer key/value heads than query heads — 8 KV heads for 16 query
-heads, each KV head shared by two queries. Quality is barely affected and the
-**KV cache halves**, which at long context is the binding constraint. See §6.
+Qwen3-0.6B uses 8 KV heads for 16 query heads, each KV head shared by two
+queries. Compared with 16 KV heads of the **same width**, the KV cache halves.
+Do not apply that saving a second time to an estimate that already uses 8 KV
+heads. Other Qwen3 sizes have their own configurations. See §6.
 
 ---
 
@@ -296,6 +304,9 @@ Three numbers decide whether a model fits and how fast it runs.
 
 ### Parameters
 
+First the textbook design, with total query and KV width equal to
+$$d_{\text{model}}$$. These formulas do not describe every Qwen configuration.
+
 | | Count | At $$d_{\text{model}}=1024$$, $$d_{ff}=3072$$ |
 |---|---|---|
 | Attention | $$4d_{\text{model}}^2$$ | 4.2 M |
@@ -312,7 +323,7 @@ Per block, per forward pass:
 $$\underbrace{2n\left(4d_{\text{model}}^2 + 3d_{\text{model}}d_{ff}\right)}_{\text{projections, linear in } n}
 + \underbrace{4 n^2 d_{\text{model}}}_{\text{attention matmuls, quadratic in } n}$$
 
-The notebook evaluates the ratio of the two terms:
+For the textbook design above, the ratio of the two terms is:
 
 | Sequence length | attention ÷ projection FLOPs |
 |---|---|
@@ -325,18 +336,31 @@ ordinary sequence lengths it is not what you are paying for — at 512 tokens
 the attention matmuls are 8% of the projection cost. It only dominates once
 you are well past a few thousand tokens.
 
+For a general configuration, write $$w_q=h_qd_k$$ and $$w_{kv}=h_{kv}d_k$$.
+The attention projections have $$2d_{\text{model}}(w_q+w_{kv})$$ parameters.
+With $$P$$ projection parameters per block (attention plus MLP), the FLOPs are
+$$2nP+4n^2w_q$$, and the crossing point is $$n^*=P/(2w_q)$$.
+
+| Configuration | Attention parameters/block | Attention/projection ratio at 512 / 4,096 / 32,768 tokens | Crossing point |
+|---|---|---|---|
+| Textbook: 16 heads, width 64 | 4,194,304 | 0.08 / 0.62 / 4.92 | 6,656 tokens |
+| Qwen3-0.6B: 16 query / 8 KV heads, width 128 | 6,291,456 | 0.13 / 1.07 / 8.53 | 3,840 tokens |
+
+For the textbook design, $$n^*=2d_{\text{model}}+1.5d_{ff}$$.
+
 ### The KV cache
 
 Generating token $$n+1$$ needs the keys and values of all previous tokens.
 Recomputing them each step would be quadratic in total work, so they are
 cached:
 
-$$\text{bytes} = 2 \times n_{\text{layers}} \times n \times d_{\text{model}} \times \text{bytes per element}$$
+$$\text{bytes} = 2 \times n_{\text{layers}} \times n \times (h_{kv}d_k) \times \text{bytes per element}$$
 
-At 32k tokens on the configuration above that is **3.8 GB** — roughly three
-times the weights of a 0.6B model at bf16. Halved again by grouped-query
-attention. This is the real limit on context length in deployment, and
-notebook 02 measures it for the whole Qwen3 family.
+At 32,768 tokens, 28 layers and two bytes/element, both designs give
+**3.76 GB (3.5 GiB)**: the textbook uses $$16\times64$$ KV width and
+Qwen3-0.6B uses $$8\times128$$. The Qwen3 estimate **already includes GQA**;
+without sharing (16 KV heads of width 128) it would be 7.52 GB. This is cache
+storage only, not total process memory. Notebook 02 estimates the whole family.
 
 ---
 
@@ -347,11 +371,11 @@ notebook 02 measures it for the whole Qwen3 family.
 2. **Three projections** because relevance is asymmetric.
 3. **$$\sqrt{d_k}$$ keeps softmax out of saturation**, where it would stop
    producing gradient.
-4. **The mask must be $$-\infty$$.** A large negative number leaks.
+4. **Check masking in the actual dtype.** `-1e9` underflows to zero in float64; `-10` leaks in the example. Fully masked rows need separate handling.
 5. **Attention cannot see order** — that is a provable property, and the
    reason RoPE exists.
 6. **RoPE makes scores depend only on the gap** between positions.
-7. **Heads are free**; they split a fixed budget rather than adding to it.
+7. **Splitting a fixed width among heads preserves the main FLOP budget.** Choosing wider heads changes that budget.
 8. **The residual stream is the architecture.** Blocks are corrections to it.
 9. **The MLP holds more parameters; attention dominates only at long context.**
 

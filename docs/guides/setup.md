@@ -7,14 +7,23 @@ nav_order: 1
 # Setup
 {: .no_toc }
 
-Everything you need before day 1. Budget 30 minutes, plus download time.
+Choose an environment before day 1, then run checks appropriate to the
+exercises you will teach. Budget installation and model-download time separately.
 
 1. TOC
 {:toc}
 
 ---
 
-## Quick start
+## CPU student baseline (Linux x86_64, Python 3.12)
+
+Use the [CPU installation guide](cpu-installation.html) for a fresh isolated
+installation, exact package pins, retained logs and the validation limits.
+The general quick start below uses lower bounds and is **not** the tested
+teaching baseline. Python 3.10 can run the lightweight library and scripted
+examples, but the current full pinned stack is not a Python 3.10 lock.
+
+## General quick start
 
 ```bash
 git clone https://github.com/berdakh/ROBT407LLM.git
@@ -27,8 +36,9 @@ pip install -r requirements.txt
 python scripts/check_env.py
 ```
 
-If `check_env.py` prints a report and no errors, you are ready. Open
-`notebooks/01_llm_foundations.ipynb`.
+`check_env.py` reports hardware and installed packages; it does not test
+model generation, embeddings or your local server. Run the checks below
+before opening `notebooks/01_llm_foundations.ipynb`.
 
 ## Requirements
 
@@ -41,7 +51,7 @@ If `check_env.py` prints a report and no errors, you are ready. Open
 | Situation | Do this |
 |---|---|
 | Laptop with 8 GB+ RAM | Local install, use Qwen3-0.6B |
-| Laptop with an NVIDIA GPU | Local install, everything works |
+| Laptop with an NVIDIA GPU | Select an appropriate Torch build and separately validate GPU exercises |
 | Apple Silicon Mac | Local install; MPS is supported |
 | No suitable machine | [Use Colab](#google-colab) |
 | Restricted network | Local install + [a mirror](#slow-or-blocked-downloads) |
@@ -118,7 +128,9 @@ export HF_HUB_OFFLINE=1
 
 ## Google Colab
 
-Every notebook runs on a free T4, and each one carries an **Open in Colab** badge — see [Run in Colab](colab.html) for the full guide, including the GPU switch and the Ollama bootstrap.
+Each notebook carries an **Open in Colab** badge — see [Run in Colab](colab.html)
+for the GPU switch and Ollama bootstrap. Colab availability and GPU training
+are outside the CPU validation described here.
 
 1. Open [colab.research.google.com](https://colab.research.google.com)
 2. **File → Open notebook → GitHub**, paste `berdakh/ROBT407LLM`
@@ -137,8 +149,10 @@ import sys; sys.path.insert(0, "src")
 > Save anything you want to keep to Google Drive, and expect to re-download
 > models each session.
 
-Ollama does not run well in Colab. Use the `transformers` path (notebooks 03,
-04, 08, 09, 11) rather than the server path (06, 07, 10, 12), or install vLLM.
+For server exercises (including notebook 09's answer-generation stage), use
+the bootstrap and readiness checks in the Colab guide or configure an
+instructor-provided endpoint. A running Transformers model does not start
+an OpenAI-compatible server.
 
 ## Windows notes
 
@@ -178,8 +192,8 @@ export HF_HOME=/path/with/space/huggingface     # add to ~/.bashrc or ~/.zshrc
 Useful commands:
 
 ```bash
-huggingface-cli scan-cache      # what is taking up space
-huggingface-cli delete-cache    # interactive cleanup
+hf cache ls      # what is taking up space
+hf cache rm model/ORG/MODEL    # select an ID shown by hf cache ls; prompts before deletion
 ```
 
 ## Verify everything
@@ -190,8 +204,14 @@ python -m pytest -q              # the workshop's own tests (no model needed)
 python scripts/smoke_test.py     # end-to-end: loads a model and generates
 ```
 
-`smoke_test.py` is the real check — if it prints generated text, everything
-works.
+`smoke_test.py` checks model loading, a short generation and embedding
+similarity. Passing it does not validate all notebook cells, live tool-calling,
+GPU training or a server backend. See the [validation record](../validation/teaching-sync-pr19.html).
+
+`model/ORG/MODEL` is a placeholder: copy the exact model ID from `hf cache ls`.
+Review the deletion prompt; do not remove a cache another exercise needs.
+The commands are supplied by the pinned `huggingface-hub` package; see the
+[CPU installation checks](cpu-installation.html).
 
 ## Still stuck?
 

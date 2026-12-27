@@ -71,3 +71,6 @@ card, believe the model card.
 > Anything asserted about a specific model should be checked against its own
 > documentation. Anything asserted about *why* a technique exists is much more
 > durable — that is what this handbook is really for.
+
+See also the [companion-book errata](../companion-book-errata.html) and the
+[validation record](../validation/teaching-sync-pr19.html) for the December 25 corrections.

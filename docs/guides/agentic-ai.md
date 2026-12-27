@@ -180,7 +180,7 @@ is your attack surface.**
 | Allow-list, never deny-list | You cannot enumerate every bad input; you can enumerate the good ones. |
 | Confine file access to one directory | Check `path.resolve().is_relative_to(root)` — see `demo_tools.py` |
 | Read-only unless writing is the job | Most tools never need write access |
-| Confirm irreversible actions | Sending, paying, deleting — a human says yes |
+| Confirm irreversible actions | Calling code obtains approval from a human before dispatch; a model-filled confirmation argument grants no permission |
 | Cap tool output size | One 200 KB web page blows your context window |
 
 The workshop's `calculate` tool shows the pattern: it parses an AST and permits
@@ -229,7 +229,8 @@ The bolded cell is the one that surprises people. A window forgets the
 *oldest* turns, and the oldest turns are where users state their
 requirements — recency is a poor proxy for importance. Notebook 17 runs the
 same conversation through all four and shows a constraint stated in turn three
-surviving in exactly one of them.
+retained by the full buffer and the fact store in this example. The window
+and summary can lose it; only the fact store persists across a restart.
 
 Two implementation details worth knowing before you write this yourself:
 
@@ -285,6 +286,10 @@ approve it before anything runs. Weakness: the plan is made before any
 information is gathered, so it is often wrong; you need a re-planning step when
 reality disagrees.
 
+After execution, an empty ready queue is not proof of success: remaining tasks
+may be failed or blocked. Check that every required task completed and verify
+its output postconditions, as notebook 18 does.
+
 ### Reasoning models change the calculus
 
 Qwen3's thinking mode (notebook 04) does a lot of implicit planning inside the
@@ -308,8 +313,8 @@ everyday job you already understand:
 
 | Pattern | Think of it as | And so |
 |---|---|---|
-| **Router** | The **receptionist** at a clinic — ten seconds of listening, then "third door on the left" | Decides *once*, then steps aside. Two model calls, the cheapest pattern. |
-| **Orchestrator** (map-reduce) | A **wedding planner** briefing the florist, the caterer and the photographer, then assembling the day | You pay all three whether or not you use what they say. |
+| **Router** | The **receptionist** at a clinic — ten seconds of listening, then "third door on the left" | Decides *once*, then steps aside. Three calls in notebook 19: routing, a specialist tool call and its final reply. A specialist without tools can take only one call after routing. |
+| **Orchestrator** (map-reduce) | A **wedding planner** briefing the florist, the caterer and the photographer, then assembling the day | You pay all three specialists plus synthesis: eight calls in notebook 19 versus two for one tool-using specialist (about 4x). |
 | **Pipeline** | A **passport office**: desk 1 → desk 2 → desk 3 | Nobody sees the whole case, so nobody can explain the outcome. |
 | **Critic loop** | A **writer and an editor**: draft, red pen, revise, signed off | Only works if the editor can say *no*, and if you cap the rounds. |
 | **Handoff** | **Repeating a story** to the next person | Each retelling loses detail. The cost nobody counts. |
@@ -472,8 +477,9 @@ One run proves nothing. Report a rate, and know which rate you need:
 
 For anything that can send a message or move a file, **pass^k is the number
 that decides whether you ship**, and it is much harsher. Note also how many
-runs a real comparison needs: telling a 70% agent from an 80% one at 95%
-confidence takes roughly **360 runs per arm**. Most reported agent
+runs a real comparison needs: detecting a change from 70% to 80% with 80% power at a two-sided 5%
+significance level takes roughly **300 runs per arm** (using the pooled
+approximation $$16p(1-p)/d^2$$, with $$p=0.75$$ and $$d=0.10$$). Most reported agent
 improvements are noise, not because anyone cheated but because nobody ran
 enough trials.
 

@@ -122,7 +122,7 @@ Four things people get wrong:
 
 | Source | Best for | How |
 |---|---|---|
-| **Hugging Face Hub** | The default. Every format. | `huggingface-cli download Qwen/Qwen3-4B` |
+| **Hugging Face Hub** | The default. Every format. | `hf download Qwen/Qwen3-4B` |
 | **ModelScope** | Faster inside mainland China | `modelscope download --model Qwen/Qwen3-4B` |
 | **HF mirror** | When HF is slow or blocked | `export HF_ENDPOINT=https://hf-mirror.com` |
 | **Ollama** | One-command local chat | `ollama pull qwen3:4b` |

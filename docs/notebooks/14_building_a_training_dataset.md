@@ -134,7 +134,8 @@ Both are used, and they teach different things:
 | **Full sequence** | everything | the whole distribution, including how users write | the prompts are themselves in-domain and scarce |
 
 `trl`'s `SFTTrainer` can do either, so know what yours does. In `trl` 1.14.1
-(the version in `requirements-lock.txt`), rows with a `messages` list, like
+(PR #19's reference training version, not installed by the CPU lock),
+rows with a `messages` list, like
 ours, are trained on the **full sequence** unless you set
 `assistant_only_loss=True` in `SFTConfig`. Rows with the fields `prompt` and
 `completion` are masked without being told.

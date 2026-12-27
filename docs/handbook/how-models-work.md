@@ -45,8 +45,10 @@ This has consequences people rarely connect back to tokenization:
 
 - **Letter counting fails.** "How many r's in strawberry" asks about characters
   inside opaque chunks. The fix is a tool, not a better model.
-- **Non-English text costs more.** Same document in Kazakh: three times the
-  tokens, context and price. This is a genuine fairness issue.
+- **Measure language-dependent token costs.** PR #19 reports about 1.8x the
+  English token count for Russian and 3x for Kazakh on its parallel corpus.
+  These are totals for the same content, not another factor to multiply by
+  the UTF-8 byte ratio; measure your own tokenizer and documents.
 - **Numbers are fragile.** `1234567` may split unpredictably, which is part of
   why arithmetic is unreliable.
 - **Rare names get shredded** into several tokens and are easier to garble.

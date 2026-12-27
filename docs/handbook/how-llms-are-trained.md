@@ -210,7 +210,9 @@ and `trl` implements them in roughly the same number of lines as SFT.
 {: .note }
 > [Notebook 15](../../notebooks/15_preference_tuning_dpo.ipynb) has you implement
 > that objective and answer questions about it from your own numbers: what β
-> controls, what the frozen reference is for, and why a healthy run can report a
+> controls (higher β penalises drift more strongly, keeping the optimum closer
+> to the reference; it is not simply a smaller initial gradient), what the
+> frozen reference is for, and why a healthy run can report a
 > *negative* reward on the answer it is learning to prefer.
 
 #### RLAIF and Constitutional AI
@@ -390,7 +392,11 @@ notebooks 13 to 16 — is the territory:
 | [15 · Preference tuning with DPO](../../notebooks/15_preference_tuning_dpo.ipynb) | The DPO objective, implemented and interrogated |
 | [16 · Training diagnostics](../../notebooks/16_training_diagnostics.ipynb) | Reading any of these runs while it happens |
 
-Everything but one cell of notebook 15 runs on a laptop.
+Notebooks 13 and 16 and the data/objective sections of 14 and 15 run on CPU.
+The full Qwen LoRA/DPO training path has separate dependencies and resource
+needs. PR #19 reported a CPU DPO run; it did not validate the GPU path.
+See the [validation record](../validation/teaching-sync-pr19.html) for what
+has actually been rerun for this teaching baseline.
 
 ---
 
